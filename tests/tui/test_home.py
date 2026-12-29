@@ -1156,7 +1156,7 @@ def test_attention_notice_names_a_wait_and_an_end() -> None:
         "needs answer",
     )
     ended = tui_home.attention_notice("running", summary("passed"))
-    assert tui_home._status_cell(summary("passed")).style == ""
+    assert tui_home._status_cells(summary("passed"))[0].style == ""
     assert ended is not None and ended[0] == "r1 passed"
     assert tui_home.attention_notice("passed", summary("dead")) is None
 
@@ -2279,9 +2279,112 @@ def test_a_narrow_hub_leaves_the_reason_and_the_findings_out_of_the_status() -> 
         merge=merges.MergeState(unmerged=True),
         open_findings=review.SeverityCounts(block=1),
     )
-    whole = tui_home._status_cell(summary)
+    whole = tui_home._status_cells(summary)[0]
     assert whole.plain == "failed · no reply · unmerged · open findings: 1 block"
-    assert tui_home._status_cell(summary, narrow=True).plain == "failed · unmerged"
+    assert tui_home._status_cells(summary, narrow=True)[0].plain == "failed · unmerged"
+
+
+def test_the_hub_cuts_no_status_inside_a_word(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At 80 columns `finished · unmerged` read `finished · un…`, as `unverified` would have.
+
+    The task gives its room first, down to 12 cells. Then a status goes without whole parts.
+    """
+    from textual import widgets
+
+    from agent6.ui.tui import home
+    from agent6.viewmodel import merges, review
+    from agent6.viewmodel.session import status as session_status
+
+    unmerged = merges.MergeState(unmerged=True)
+    statuses: dict[str, tuple[str, str, str, merges.MergeState, int]] = {
+        "honest-fjord-3145DN": ("run", "finished", "gate red", unmerged, 0),
+        "plucky-spruce-NDVQEF": ("run", "finished", "unverified", unmerged, 2),
+        "sound-elder-3P2B1M": (
+            "run",
+            "finished",
+            "unverified · 1 question pending",
+            merges.MergeState(),
+            0,
+        ),
+        "steered-otter-AAAAAA": (
+            "plan",
+            "running",
+            "steer queued: " + "mind the rounding " * 9,
+            merges.MergeState(),
+            0,
+        ),
+        "tidy-heron-4QK2ZT": ("reviewer", "finished", "", merges.MergeState(), 0),
+    }
+    listed = [
+        listing.ListingRow(
+            listing.SessionSummary(
+                session_id=sid,
+                mode=mode,
+                task_label=session_status.TaskLabel("Fix median, then run the tests."),
+                status=word,
+                detail=detail,
+                cost_usd=0.0065,
+                usd_partial=False,
+                last_activity=1_798_000_000.0 - i,
+                merge=merge,
+                open_findings=review.SeverityCounts(block=blocks),
+            )
+        )
+        for i, (sid, (mode, word, detail, merge, blocks)) in enumerate(statuses.items())
+    ]
+    for sid in statuses:
+        _write_run(tmp_path, "runs", sid, [{"type": "session.start", "user_task": "t"}])
+
+    def rows(_screen: object, _dirs: object) -> tuple[list[listing.ListingRow], set[str]]:
+        return listed, set()
+
+    monkeypatch.setattr(home.HomeScreen, "_read_rows", rows)
+    seen: dict[int, list[str]] = {}
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(tmp_path, tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            screen = await waits.mounted(pilot, home.HomeScreen)
+            table = screen.query_one("#sessions", widgets.DataTable)
+
+            def drawn() -> list[str]:
+                """Return the status column as the terminal shows it, the heading first."""
+                lines = [row.text for row in app.screen._compositor.render_strips()]
+                head = next(i for i, line in enumerate(lines) if " updated " in line)
+                left = lines[head].index("status")
+                right = min(lines[head].index(name, left) for name in ("usage", " id "))
+                return [line[left:right].strip() for line in lines[head : head + 6]]
+
+            for columns in range(80, 201, 10):
+                await pilot.resize_terminal(columns, 24)
+                await waits.wait_for(
+                    pilot, lambda c=columns: table.size.width == c - 2, f"{columns} columns"
+                )
+                screen.action_refresh()
+                await pilot.pause()
+                assert table.virtual_size.width <= table.scrollable_content_region.width
+                task = next(c for c in table.columns.values() if str(c.label) == "task")
+                assert task.width >= 12
+                seen[columns] = drawn()[1:]
+
+    asyncio.run(scenario())
+    whole = [row.summary.status_cell().split(" · ") for row in listed]
+    for columns, shown in seen.items():
+        for status, parts in zip(shown, whole, strict=True):
+            assert set(status.split(" · ")) <= set(parts), (columns, status)
+    assert seen[80] == ["finished · unmerged"] * 2 + [
+        "finished",
+        "plan · running",
+        "reviewer · finished",
+    ]
+    assert seen[100][:3] == [
+        "finished · gate red · unmerged",
+        "finished · unverified · unmerged",
+        "finished · unverified",
+    ]
+    assert seen[200][1] == "finished · unverified · unmerged · open findings: 2 block"
 
 
 @pytest.mark.parametrize("columns", [80, 120, 140])

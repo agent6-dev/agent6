@@ -63,6 +63,8 @@ _NARROWEST_COLS = 80
 _WIDE_COLS = 140
 # A cost that leaves the task less than this hides at any width.
 _LEAST_TASK_COLS = 16
+# A status takes the task's room down to this before it drops a part.
+_SHORT_TASK_COLS = 12
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -70,12 +72,14 @@ class _Row:
     """One row of the table.
 
     Attributes:
-        cells: The cells before the task, by their column's heading.
+        cells: The cells before the task but the status, by their column's heading.
+        statuses: The status cell, whole first, then with one part less each.
         task: The task.
         id_cols: The width of its id, the nesting included.
     """
 
     cells: dict[str, str | text.Text]
+    statuses: tuple[text.Text, ...]
     task: session_status.TaskLabel
     id_cols: int
 
@@ -91,7 +95,11 @@ def _fill_table(
     def fit(shown: list[str]) -> tuple[dict[str, int], int]:
         """Return the widths of the columns, and what they leave the task."""
         widths = {
-            label: max(len(label), *(rich_cells.cell_len(str(row.cells[label])) for row in rows), 0)
+            label: max(
+                len(label),
+                *(rich_cells.cell_len(str(row.cells.get(label, row.statuses[0]))) for row in rows),
+                0,
+            )
             for label in shown
         }
         if not width:  # not laid out yet
@@ -103,13 +111,22 @@ def _fill_table(
     widths, task_w = fit(labels)
     if task_w < _LEAST_TASK_COLS:
         widths, task_w = fit([label for label in labels if label != "usage"])
+    # The task gives a status its room first; a status still too long drops its last parts whole.
+    most = widths["status"] + max(0, task_w - _SHORT_TASK_COLS)
+    statuses = [
+        next((cell for cell in row.statuses if cell.cell_len <= most), row.statuses[-1])
+        for row in rows
+    ]
+    status_w = max([len("status"), *(cell.cell_len for cell in statuses)])
+    task_w += widths["status"] - status_w
+    widths["status"] = status_w
     for label, column in (widths | {"task": task_w}).items():
         table.add_column(label, width=column)
-    for row in rows:
+    for row, status in zip(rows, statuses, strict=True):
         # A Text cell: the task is typed input and may carry markup brackets.
         lines = row.task.line(max_chars=task_w).splitlines()
         table.add_row(
-            *(row.cells[label] for label in widths),
+            *(row.cells.get(label, status) for label in widths),
             text.Text("\n".join(lines), no_wrap=True, overflow="ellipsis"),
             height=max(1, len(lines)),
         )
@@ -134,15 +151,20 @@ def attention_notice(
     if now == "waiting":
         return questions.needs_you(summary.session_id), str(summary.detail)
     if before in session_status.LIVE_STATUS_WORDS and now not in session_status.LIVE_STATUS_WORDS:
-        return f"{summary.session_id} {_status_cell(summary).plain}", summary.task_label.task[:200]
+        ended = _status_cells(summary)[0].plain
+        return f"{summary.session_id} {ended}", summary.task_label.task[:200]
     return None
 
 
-def _status_cell(summary: viewmodel_listing.SessionSummary, *, narrow: bool = False) -> text.Text:
-    """Return the status cell in its colour; a narrow table drops the reason and the findings."""
+def _status_cells(
+    summary: viewmodel_listing.SessionSummary, *, narrow: bool = False
+) -> tuple[text.Text, ...]:
+    """Return `SessionSummary.status_cells` in its colour, each cell on one line."""
+    style = theme.status_style(summary.status)
     # A queued steer may hold several lines.
-    words = summary.status_cell(narrow=narrow).split()
-    return _cell(" ".join(words), style=theme.status_style(summary.status))
+    return tuple(
+        _cell(" ".join(cell.split()), style=style) for cell in summary.status_cells(narrow=narrow)
+    )
 
 
 def _cell(content: str, *, style: str = "") -> text.Text:
@@ -358,13 +380,17 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             s = row.summary
             cells: dict[str, str | text.Text] = {
                 "updated": format.format_when(row.group_last_activity, short=narrow),
-                "status": _status_cell(s, narrow=narrow),
                 "usage": s.usage_cell,
                 "id": _cell(id_cell),
                 "branch": _cell(s.branch),
             }
             pending.append(
-                _Row(cells, s.task_label, id_cell.index(s.session_id) + len(s.session_id))
+                _Row(
+                    cells,
+                    _status_cells(s, narrow=narrow),
+                    s.task_label,
+                    id_cell.index(s.session_id) + len(s.session_id),
+                )
             )
             # Keep the cursor on the reserved id; a queued row has no session to open.
             survivors.append(

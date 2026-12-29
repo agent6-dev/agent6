@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import os
@@ -15,7 +16,7 @@ import pytest
 
 from agent6.sessions import ipc_questions, ipc_steer
 from agent6.sessions import manifest as sessions_manifest
-from agent6.viewmodel import comparison, format, listing, wire
+from agent6.viewmodel import comparison, format, listing, merges, review, wire
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
 from agent6.viewmodel.session import view as state_view
@@ -2087,3 +2088,49 @@ def test_a_merged_sessions_pruned_worktree_is_not_a_resume_problem(
     cell = listing.summarize_session_dir(session).id_cell(winner=False)
 
     assert cell == ("wt-run" if merged else f"wt-run (worktree {gone} not found; resume needs it)")
+
+
+@pytest.mark.parametrize(
+    ("mode", "detail", "narrow", "cells"),
+    [
+        (
+            "run",
+            "no reply",
+            False,
+            (
+                "failed · no reply · unmerged · open findings: 1 block",
+                "failed · no reply · unmerged",
+                "failed · unmerged",
+                "failed",
+            ),
+        ),
+        ("run", "no reply", True, ("failed · unmerged", "failed")),
+        (
+            "plan",
+            "a · b",
+            False,
+            (
+                "plan · failed · a · b · unmerged · open findings: 1 block",
+                "plan · failed · a · b · unmerged",
+                "plan · failed · a · unmerged",
+                "plan · failed · unmerged",
+                "plan · failed",
+                "failed",
+            ),
+        ),
+    ],
+    ids=["run", "narrow", "plan"],
+)
+def test_a_status_cell_shortens_by_a_whole_part(
+    mode: str, detail: str, narrow: bool, cells: tuple[str, ...]
+) -> None:
+    """A column cut a status inside a word: the findings, the reason, the mark and the mode go."""
+    summary = dataclasses.replace(
+        _summary("r1", mtime=0.0),
+        mode=mode,
+        status="failed",
+        detail=detail,
+        merge=merges.MergeState(unmerged=True),
+        open_findings=review.SeverityCounts(block=1),
+    )
+    assert summary.status_cells(narrow=narrow) == cells
