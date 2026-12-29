@@ -520,6 +520,113 @@ def test_signing_in_hands_the_focus_to_the_pages_heading(
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
 
 
+@pytest.mark.parametrize("tab", ["new", "signed in", "signed out"])
+def test_the_printed_address_signs_in_and_leaves_the_address_bar(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tab: str
+) -> None:
+    """A tab that was open read `No page lives at #secret=…` and kept the secret in its address."""
+    from playwright.sync_api import Route, expect
+
+    base = f"http://127.0.0.1:{port}/"
+    page, errors = open_page(port)
+    if tab != "signed in":
+        page.add_init_script("localStorage.removeItem('a6-token')")
+    if tab != "new":
+        page.goto(f"{base}#/questions")
+        expect(page.locator(".qsets" if tab == "signed in" else "#login")).to_be_visible()
+    logins: list[Route] = []
+    page.route("**/api/login", logins.append)
+    with page.expect_request("**/api/login"):
+        page.goto(f"{base}#secret={signin.SECRET}")
+    expect(page).to_have_url(base)  # before the server answers
+    logins[0].continue_()
+    expect(page.locator(".dock textarea")).to_be_visible()
+    expect(page).to_have_url(base)
+    assert page.evaluate("localStorage.getItem('a6-token')") == signin.token(port)
+    if tab != "new":
+        page.go_back()
+        expect(page.locator(".qsets")).to_be_visible()
+        expect(page).to_have_url(f"{base}#/questions")
+    assert [e for e in errors if not e.startswith("Failed to load resource")] == []
+
+
+@pytest.mark.parametrize("tab", ["new", "open"])
+def test_an_address_with_a_refused_secret_opens_the_sign_in_form(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tab: str
+) -> None:
+    """A page loaded with a refused secret counted no open question until it was loaded again."""
+    from playwright.sync_api import expect
+
+    base = f"http://127.0.0.1:{port}/"
+    page, errors = open_page(port)
+    if tab == "open":
+        page.goto(base)
+        expect(page.locator(".dock textarea")).to_be_visible()
+    page.goto(f"{base}#secret=not-the-secret")
+    form = page.locator("#login")
+    expect(form.get_by_role("alert")).to_have_text(
+        "that is not the secret this agent6 web was started with"
+    )
+    expect(page).to_have_url(base)
+    field = form.get_by_role("textbox", name="secret")
+    field.fill(signin.SECRET)
+    with page.expect_request("**/api/questions"):
+        field.press("Enter")
+    expect(page.locator(".dock textarea")).to_be_visible()
+    assert [e for e in errors if not e.startswith("Failed to load resource")] == []
+
+
+def test_a_request_from_before_the_sign_in_does_not_sign_the_tab_out(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int
+) -> None:
+    """An open tab polls with its old token: a 401 to one, landing late, dropped the new token."""
+    from playwright.sync_api import Route, expect
+
+    base = f"http://127.0.0.1:{port}/"
+    page, errors = open_page(port)
+    page.goto(base)
+    expect(page.locator(".dock textarea")).to_be_visible()
+    polls: list[Route] = []
+    page.route("**/api/hub", polls.append)
+    page.evaluate("localStorage.setItem('a6-token', 'from-before-the-restart')")
+    with page.expect_request("**/api/hub"):
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    with page.expect_request(
+        lambda request: (
+            request.url.endswith("/api/hub")
+            and request.headers["authorization"] == f"Bearer {signin.token(port)}"
+        )
+    ):
+        page.goto(f"{base}#secret={signin.SECRET}")
+    with page.expect_response(lambda response: response.status == 401):
+        polls[0].continue_()
+    polls[-1].continue_()
+    expect(page.locator(".dock textarea")).to_be_visible()
+    expect(page.locator("#login")).to_have_count(0)
+    assert page.evaluate("localStorage.getItem('a6-token')") == signin.token(port)
+    assert [e for e in errors if not e.startswith("Failed to load resource")] == []
+
+
+@pytest.mark.parametrize("tab", ["new", "open"])
+def test_the_printed_address_opens_what_the_server_was_started_for(
+    open_page: Callable[[int], tuple[Page, list[str]]], tmp_path: pathlib.Path, tab: str
+) -> None:
+    """`agent6 web ID` prints an address that opens ID, in a tab that is open too."""
+    from playwright.sync_api import expect
+
+    session_logs.write_run(tmp_path, "asked-AAA111", [{"type": "session.stop"}])
+    for port in test_web_browser._serve(tmp_path, "asked-AAA111"):
+        base = f"http://127.0.0.1:{port}/"
+        page, errors = open_page(port)
+        if tab == "open":
+            page.goto(f"{base}#/questions")
+            expect(page.locator(".qsets")).to_be_visible()
+        page.goto(f"{base}#secret={signin.SECRET}")
+        expect(page).to_have_url(f"{base}#/session/asked-AAA111")
+        expect(page.locator(".card-conv")).to_be_visible()
+        assert not errors
+
+
 @pytest.mark.parametrize("way", ["Fork", "Ctrl+K"])
 def test_a_navigation_hands_the_focus_to_the_new_pages_heading(
     open_page: Callable[[int], tuple[Page, list[str]]],

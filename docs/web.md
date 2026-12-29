@@ -45,7 +45,7 @@ agent6 web: serving on http://127.0.0.1:7658/#secret=amber-acorn-agile-alder-ale
 agent6 web: secret: amber-acorn-agile-alder-alert-arrow (type it once per browser)
 ```
 
-- Open the printed URL: the page signs in with the secret in the address, then removes it from the address bar.
+- Open the printed URL: the page signs in with the secret in the address and removes it from the address bar.
 - On another device, open the server's address and type the six words into the sign-in form.
   Capitals, spaces and hyphens between the words do not matter, so `Amber acorn agile alder alert arrow` from a phone keyboard signs in.
 

@@ -370,15 +370,16 @@ def test_the_page_meets_a_401_in_one_place() -> None:
     )
     assert js.count("fetch(") == 1, "one fetch, in serverFetch, which hands a 401 to the form"
     assert js.count("await serverFetch(") == 4  # getResponse, postJSON, openStream, editFileText
-    assert js.count("headers: authHeaders(") == 1, "every fetch carries the token"
+    assert js.count("const headers = authHeaders(") == 1, "every fetch carries the token"
     assert "EventSource" not in js, "a native stream could not carry the token"
     assert js.count("openStream(base + '/events'") == 2
-    form = js[js.index("function showLogin") : js.index("async function boot")]
+    form = js[js.index("function showLogin") : js.index("async function followAddress")]
     for attribute in ("autocapitalize: 'none'", "autocorrect: 'off'", "spellcheck: 'false'"):
         assert attribute in form
     assert "autocomplete: 'off'" in form and "input.type = 'text'" in form
     assert "`agent6 web` printed in its terminal" in form
-    boot = js[js.index("async function boot") : js.index("function openStream")]
-    steps = ("saveToken(await postJSON('/api/login'", "history.replaceState(", "route();")
-    assert [boot.index(step) for step in steps] == sorted(boot.index(step) for step in steps)
+    follow = js[js.index("async function followAddress") : js.index("async function boot")]
+    steps = ("history.replaceState(", "saveToken(await postJSON('/api/login'", "route();")
+    assert [follow.index(step) for step in steps] == sorted(follow.index(step) for step in steps)
+    assert "addEventListener('hashchange', followAddress)" in js
     assert js.rstrip().endswith("boot();")

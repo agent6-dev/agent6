@@ -67,4 +67,4 @@ async function route() {
   shownHash = location.hash;
   refocus(held, repaint ? document.body : null, crumb);
 }
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', followAddress);

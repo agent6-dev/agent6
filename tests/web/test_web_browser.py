@@ -42,8 +42,8 @@ def browser() -> Iterator[Browser]:
             chromium.close()
 
 
-def _serve(cwd: pathlib.Path) -> Iterator[int]:
-    srv = web_server.WebServer(("127.0.0.1", 0), cwd, "", secret=signin.SECRET)
+def _serve(cwd: pathlib.Path, target: str = "") -> Iterator[int]:
+    srv = web_server.WebServer(("127.0.0.1", 0), cwd, target, secret=signin.SECRET)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     try:

@@ -20,12 +20,14 @@ function showWarnings(url, header) {
   if (now.length) warned.set(url, now); else warned.delete(url);
 }
 async function serverFetch(url, init = {}) {
+  const headers = authHeaders(init.headers);
   let r;
-  try { r = await fetch(url, { ...init, headers: authHeaders(init.headers) }); }
+  try { r = await fetch(url, { ...init, headers }); }
   catch (e) { throw new Error(`no answer from the agent6 web server at ${location.host} (${e.message})`); }
   showWarnings(url, r.headers.get('X-Agent6-Warning'));
   if (r.status !== 401) return r;
   r.body?.cancel(); // nothing reads it, and an unread body holds its request open
+  if (headers.Authorization !== authHeaders().Authorization) return serverFetch(url, init); // signed in since it was sent
   loginToken = '';
   forget(TOKEN_KEY);
   showLogin();
@@ -87,15 +89,19 @@ function showLogin(error) {
     form.querySelector('input').setAttribute('aria-invalid', 'true');
   }
 }
-async function boot() {
+// Go where the address says, at a page load and at each change of it in an open tab.
+async function followAddress() {
   const m = /^#secret=(.+)$/.exec(location.hash);
   if (m) {
-    let refused = '';
-    try { saveToken(await postJSON('/api/login', { secret: decodeURIComponent(m[1]) })); }
-    catch (e) { refused = e.message; }
+    // Before the server answers: a click in the meantime would leave the secret in the tab's history.
     history.replaceState(null, '', location.pathname + location.search);
-    if (refused) { showLogin(refused); return; }
+    try { saveToken(await postJSON('/api/login', { secret: decodeURIComponent(m[1]) })); }
+    catch (e) { showLogin(e.message); return; }
+    booted = false; // the printed address opens the CLI target in an open tab too
   }
-  watchQuestions();
   route();
+}
+async function boot() {
+  await followAddress();
+  watchQuestions();
 }
