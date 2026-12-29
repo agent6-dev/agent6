@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from playwright.sync_api import FileChooser, Page, Route
 
 pytestmark = pytest.mark.browser
+browser = test_web_browser.browser
 open_page = test_web_browser.open_page
 port = test_web_browser.port
 dirty_git_port = test_web_browser.dirty_git_port

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
+browser = test_web_browser.browser
 open_page = test_web_browser.open_page
 git_port = test_web_browser.git_port
 dirty_git_port = test_web_browser.dirty_git_port

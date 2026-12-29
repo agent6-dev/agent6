@@ -15,6 +15,7 @@ import pytest
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.viewmodel import wire
+from tests import browser_env
 from tests.unit import test_cli_sessions_list
 from tests.web import (
     session_logs,
@@ -25,7 +26,7 @@ from tests.web import (
 )
 
 if TYPE_CHECKING:
-    from playwright.sync_api import BrowserContext, Locator, Page, Playwright
+    from playwright.sync_api import Browser, BrowserContext, Locator, Page, Playwright
 
 pytestmark = pytest.mark.browser
 open_page = test_web_browser.open_page
@@ -36,6 +37,36 @@ FAILURE = "merge refused ({}): the checkout has uncommitted changes in `src/stat
 PRESSABLE = """e => { const r = e.getBoundingClientRect();
   const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
   return !!hit && e.contains(hit); }"""
+
+
+@pytest.fixture(scope="module")
+def pw() -> Iterator[Playwright]:
+    """One Playwright for the module's two engines."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        yield playwright
+
+
+@pytest.fixture(scope="module")
+def browser(pw: Playwright) -> Iterator[Browser]:
+    """One Chromium for the module."""
+    chromium = pw.chromium.launch()
+    try:
+        yield chromium
+    finally:
+        chromium.close()
+
+
+@pytest.fixture(scope="module")
+def firefox(pw: Playwright) -> Iterator[Browser]:
+    """One Firefox for the module, where the page behind a dialog scrolled."""
+    browser_env.require_installed(pw.firefox)
+    engine = pw.firefox.launch()
+    try:
+        yield engine
+    finally:
+        engine.close()
 
 
 @pytest.fixture

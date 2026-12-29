@@ -16,44 +16,12 @@ from urllib import parse
 import pytest
 from docs.screenshots import parallel_repo, seed
 
-from tests import browser_env
-from tests.web import signin
+from tests.web import signin, test_web_browser
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, ConsoleMessage, Page, Playwright, Route
+    from playwright.sync_api import Browser, ConsoleMessage, Page, Route
 
-
-@pytest.fixture(scope="package")
-def pw() -> Iterator[Playwright]:
-    """One Playwright for the tests of this folder that a worker runs in a row.
-
-    Its event loop runs in this thread until it closes: no test outside could start its own.
-    """
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as playwright:
-        yield playwright
-
-
-@pytest.fixture(scope="package")
-def chromium(pw: Playwright) -> Iterator[Browser]:
-    """One Chromium for those tests: each opens a context of its own."""
-    with pw.chromium.launch() as instance:
-        yield instance
-
-
-@pytest.fixture(scope="package")
-def firefox(pw: Playwright) -> Iterator[Browser]:
-    """One Firefox for those tests."""
-    browser_env.require_installed(pw.firefox)
-    with pw.firefox.launch() as instance:
-        yield instance
-
-
-@pytest.fixture
-def browser(chromium: Browser) -> Browser:
-    """The browser of a module that asks for no other."""
-    return chromium
+browser = test_web_browser.browser
 
 
 @contextlib.contextmanager

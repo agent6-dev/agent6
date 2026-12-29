@@ -3,11 +3,12 @@ from __future__ import annotations
 import json
 import pathlib
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 import pytest
 
+from tests import browser_env
 from tests.unit import test_git_history
 from tests.web import captures, signin, test_files_edit, test_files_preview, test_web_browser
 
@@ -20,9 +21,18 @@ open_page = test_web_browser.open_page
 
 
 @pytest.fixture(scope="module", params=["chromium", "firefox"])
-def browser(request: pytest.FixtureRequest) -> Browser:
+def browser(request: pytest.FixtureRequest) -> Iterator[Browser]:
     """Exercise the same preview in both supported browsers."""
-    return request.getfixturevalue(request.param)
+    from playwright import sync_api
+
+    with sync_api.sync_playwright() as pw:
+        engine = getattr(pw, request.param)
+        browser_env.require_installed(engine)
+        instance = engine.launch()
+        try:
+            yield instance
+        finally:
+            instance.close()
 
 
 @pytest.mark.parametrize("width", [390, 1440])
