@@ -1370,6 +1370,7 @@ def test_the_hub_opens_the_fork_that_its_own_view_has_started(
         await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
         bar = app._conv.query_one("#conv-input", composer.SteerInput)
         await waits.wait_for(pilot, lambda: app.continue_as == "fork-BBBBBB", "the undo")
+        await waits.wait_for(pilot, lambda: bar.text == "x", "the undone text")
         bar.load_text("y")
         await pilot.press("enter")
         await waits.wait_for(pilot, lambda: app.return_value is not None, "the view to close")
