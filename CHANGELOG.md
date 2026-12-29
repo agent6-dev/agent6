@@ -314,6 +314,9 @@ A renamed or removed config key stops the config from loading with a message tha
   It now masks them.
 - `agent6 config show` and `agent6 mcp list` hide MCP URL queries.
   If you shared output from these commands or `agent6 config presets`, replace the credentials it showed.
+- The journal now masks MCP URLs with a query.
+  In older sessions, `logs.jsonl` and `agent6 sessions show --json` still expose keys in those queries.
+  Replace any keys you shared.
 - `agent6 mcp list` and `agent6 check mcp` list the names of a stdio server's private environment variables without their values.
 - `agent6 check mcp` warns before it sends a credential over plain HTTP to another host, as a start does.
 - Config errors no longer print passwords from provider, MCP, OAuth or telemetry URLs or `sandbox.hosts` entries.

@@ -102,6 +102,16 @@ class FieldSchema:
     mask_value: bool = False
     choice_meanings: dict[str, str] = dataclasses.field(default_factory=dict)
 
+    def masks(self, parts: list[str], value: object) -> bool:
+        """Return whether to hide the whole setting, including an MCP URL with a query."""
+        # Mask the whole URL so an editor cannot save a placeholder query.
+        return self.mask_value or (
+            parts[:2] == ["mcp", "servers"]
+            and parts[3:] == ["url"]
+            and isinstance(value, str)
+            and bool(value.partition("?")[2])
+        )
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ConfigView:
@@ -352,17 +362,6 @@ def _without(table: dict[str, object], parts: list[str]) -> dict[str, object]:
     return out
 
 
-def _has_mcp_query(parts: list[str], value: object) -> bool:
-    """Return whether the setting holds an MCP URL with a query."""
-    # Mask the whole setting so an editor cannot save a URL with a placeholder query.
-    return (
-        parts[:2] == ["mcp", "servers"]
-        and parts[3:] == ["url"]
-        and isinstance(value, str)
-        and bool(value.partition("?")[2])
-    )
-
-
 def build_config_view(
     eff: layer_data.EffectiveConfig, *, resolved: dict[str, Resolved] | None = None
 ) -> ConfigView:
@@ -434,8 +433,7 @@ def build_config_view(
                     description=schema.description,
                     choice_meanings=schema.choice_meanings,
                     display_safe=schema.display_safe,
-                    mask_value=(schema.mask_value and leaf not in shown)
-                    or _has_mcp_query(parts, value),
+                    mask_value=leaf not in shown and schema.masks(parts, value),
                     model_role=models_choices.model_picker_role(leaf) or "",
                 )
             )
@@ -480,9 +478,7 @@ def format_leaf(leaf: str, value: Any, *, mask_unknown: bool = False) -> str:
     known = field_schema(config_model.Config, parts) if parts else None
     schema = known or FieldSchema(mask_value=mask_unknown)
     return format_value(
-        value,
-        display_safe=schema.display_safe,
-        mask_value=schema.mask_value or _has_mcp_query(parts, value),
+        value, display_safe=schema.display_safe, mask_value=schema.masks(parts, value)
     )
 
 

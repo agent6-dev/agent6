@@ -15,10 +15,11 @@ from agent6.app.session import mcp_roster, setup
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.sessions import event_log, journal, layout, manifest, process
-from agent6.ui.cli import sessions_show
+from agent6.ui.cli import entry, sessions_show
 from agent6.viewmodel import execution_settings, receipt, telemetry
 from agent6.viewmodel.session import log
-from tests import launch_env
+from tests import launch_env, mcp_peer
+from tests.unit import test_ask_followup
 
 
 def test_settings_record_the_rows_config_show_prints(tmp_path: pathlib.Path) -> None:
@@ -36,14 +37,20 @@ def test_settings_record_the_rows_config_show_prints(tmp_path: pathlib.Path) -> 
         'token_command=["echo", "private-token"]\n[providers.p.extra_body]\n'
         'field="private-body"\n[models.default]\nmodel="p/example"\n[budget]\nmax_usd=9\n'
         '[git.commit]\nname="smoke"\n'
+        '[mcp.servers.s]\nurl="https://example.org/mcp?key=VALUE"\n'
+        '[mcp.servers.other]\nurl="https://example.org/other"\n'
     )
     eff = setup.load_session_config(
         tmp_path, (extra,), mode="run", budget_overrides=setup.BudgetOverrides(max_usd=3)
     )
     settings = execution_settings.observations(eff.config, eff)
     record = journal.ExecutionSettings(execution_id="one", settings=settings)
-    assert "private-body" not in record.model_dump_json()
+    saved = record.model_dump_json()
+    assert "private-body" not in saved
+    assert "VALUE" not in saved
     rows = {r.key: r for r in record.settings}
+    assert rows["mcp.servers.s.url"].value == "***"
+    assert rows["mcp.servers.other.url"].value == "https://example.org/other"
     assert rows["providers.p.extra_body.field"].value == "***"
     assert rows["providers.p.token_command"].value == '["echo", "private-token"]'
     assert rows["git.commit.name"].value == "smoke"
@@ -53,6 +60,32 @@ def test_settings_record_the_rows_config_show_prints(tmp_path: pathlib.Path) -> 
     assert rows["models.default.effort"].file == str(cfg)
     assert rows["models.default.model"].file == str(extra)
     assert "web.metrics_route" not in rows
+
+
+def test_resume_sends_the_current_mcp_query_without_recording_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The journal and `sessions show --json` exposed the key on every start."""
+    with (
+        launch_env.scripted_provider(["Done."]) as (provider, _calls),
+        mcp_peer.endpoint(mcp_peer.MODERN) as peer,
+    ):
+        asks = test_ask_followup._prepare(tmp_path, monkeypatch, provider)
+        assert peer.spec.http is not None
+        config = paths.global_config_path()
+        base = config.read_text() + "[mcp]\nenabled=true\n[mcp.servers.s]\n"
+        config.write_text(base + f'url="{peer.spec.http.url}?key=VALUE"\n')
+        assert entry.cli_main(["ask", "--session-id", "probe", "Check."]) == 0
+        assert "/mcp?key=VALUE" in peer.paths
+        config.write_text(base + f'url="{peer.spec.http.url}?key=NEW-VALUE"\n')
+        assert entry.cli_main(["resume", "probe", "--steer", "Again."]) == 0
+        assert "/mcp?key=NEW-VALUE" in peer.paths
+
+    assert "VALUE" not in (asks / "probe" / layout.LOGS_NAME).read_text()
+    capsys.readouterr()
+    assert entry.cli_main(["sessions", "show", "probe", "--json"]) == 0
+    shown = capsys.readouterr().out
+    assert "mcp.servers.s.url" in shown and "VALUE" not in shown
 
 
 def test_editor_evidence_keeps_only_position_and_transport_and_stays_local() -> None:

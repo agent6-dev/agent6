@@ -63,9 +63,9 @@ def summary(rows: tuple[journal.SettingObservation, ...], role: str) -> str:
     return ", ".join(parts)
 
 
-def _recorded_value(schema: config_view.FieldSchema, value: object) -> _Value:
+def _recorded_value(schema: config_view.FieldSchema, parts: list[str], value: object) -> _Value:
     """Return the value as `agent6 config show` prints it: masked where that masks it."""
-    if schema.mask_value:
+    if schema.masks(parts, value):
         return "***"
     if value is None or isinstance(value, (int, str)):
         return value
@@ -119,7 +119,7 @@ def observations(
             source, file = "execution", None
         if key not in defaults and source == "default" and key not in original:
             source = "execution"
-        shown = _recorded_value(schema, value)
+        shown = _recorded_value(schema, parts, value)
         rows.append(journal.SettingObservation(key=key, value=shown, source=source, file=file))
     return tuple(rows)
 
