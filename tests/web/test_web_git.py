@@ -1568,7 +1568,9 @@ def test_the_gitoxide_backend_refuses_a_pattern_before_any_process_starts(
     started: list[list[str]] = []
 
     def start(argv: list[str], **_kwargs: Any) -> subprocess.Popen[bytes]:
-        started.append(argv)
+        # An earlier test's event stream can still start git for its own repository.
+        if argv[0] == sys.executable or any(str(repo[0]) in part for part in argv):
+            started.append(argv)
         raise OSError("no process starts here")
 
     monkeypatch.setattr(subprocess, "Popen", start)
