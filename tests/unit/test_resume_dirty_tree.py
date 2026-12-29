@@ -962,7 +962,7 @@ def test_resume_names_the_files_the_operator_kept_in_the_tree_to_the_model(
     told = [t for t in _user_texts(prov.requests[0]) if "since the last execution" in t]
     assert told == [
         '<harness topic="resume">a.py, "b\\nc.py" changed outside this run since the last'
-        " execution; the edits are uncommitted in the working tree.</harness>"
+        " execution; the edits are uncommitted.</harness>"
     ]
     assert (repo / "a.py").read_text(encoding="utf-8") == "x = 2\n"
 
@@ -975,12 +975,12 @@ def test_resume_names_the_files_the_operator_kept_in_the_tree_to_the_model(
         (
             "commit a.py, edit b.py",
             "a.py, b.py changed outside this run since the last execution; the edits to b.py are"
-            " uncommitted in the working tree.",
+            " uncommitted.",
         ),
         (
             "stage a rename",
             "b.py, b.rst changed outside this run since the last execution; the edits are"
-            " uncommitted in the working tree.",
+            " uncommitted.",
         ),
     ],
 )

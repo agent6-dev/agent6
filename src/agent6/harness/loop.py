@@ -371,7 +371,7 @@ class Harness:
             edits = "the edits"
             if len(uncommitted) < len(self.operator_edits):
                 edits += f" to {_first_eight(uncommitted)}"
-            left = f"; {edits} are uncommitted in the working tree" if uncommitted else ""
+            left = f"; {edits} are uncommitted" if uncommitted else ""
             conversation.notice(
                 notices.render(
                     notices.Topic.RESUME,
