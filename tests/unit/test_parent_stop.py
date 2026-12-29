@@ -6,6 +6,7 @@ import concurrent.futures
 import functools
 import json
 import pathlib
+import sys
 import threading
 from typing import Any
 
@@ -13,7 +14,7 @@ import pytest
 
 from agent6 import child_records, paths
 from agent6.app import stop
-from agent6.app.parallel import child_runtime
+from agent6.app.parallel import child_runtime, launch
 from agent6.app.parallel import results as parallel_results
 from agent6.config import layer
 from agent6.config import model as config_model
@@ -60,6 +61,21 @@ def test_stop_during_child_call_and_sibling_import(
     import_child = parallel_results.import_child
     close = dispatch.ParallelDispatcher.close
     ended_within = stop._ended_within
+
+    # Exercise a provider that returns its reply despite the stop, not a watchdog abort.
+    script = """
+import runpy
+from agent6.providers import openai
+stream = openai.OpenAIProvider._call_streaming
+def late_reply(self, **kwargs):
+    kwargs['should_abort'] = None
+    return stream(self, **kwargs)
+openai.OpenAIProvider._call_streaming = late_reply
+runpy.run_module('agent6.ui.cli.child_agent', run_name='__main__')
+"""
+    monkeypatch.setattr(
+        launch, "bootstrap_argv", lambda: [sys.executable, "-P", "-E", "-c", script]
+    )
 
     def hold_import(
         res: child_records.Launched, *args: Any, **kwargs: Any
