@@ -210,6 +210,9 @@ def test_each_saved_answer_has_its_line(
                 lambda: row.display and str(row.render()).splitlines() == said,
                 "both saved answers' lines",
             )
+            await waits.wait_for(
+                pilot, lambda: any(n.startswith("question-2") for n in app.notices), "queue notice"
+            )
             assert [n for n in app.notices if n.startswith("question-")] == [
                 "question-2 queued: Which port?\nSession menu: Answer a question"
             ]
