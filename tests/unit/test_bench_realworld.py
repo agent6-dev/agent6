@@ -14,7 +14,9 @@ import tomllib
 from typing import Any
 
 import pytest
+from bench.sweep import run_sweep
 
+from agent6 import kinds
 from agent6.config import model as config_model
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -292,6 +294,28 @@ def test_worker_and_caps_use_operator_config_and_explicit_overrides(
     assert run["jail"] == sys.executable
     assert f"${'2.50' if override else '1.00'} metered" in result.markdown
     assert f"{'2' if override else 'operator config'} plan points" in result.markdown
+
+
+@pytest.mark.parametrize("label", ["glm-5.2", "sonnet-4-6"])
+def test_the_sweep_names_the_provider_of_its_model(bench_repo: pathlib.Path, label: str) -> None:
+    """The sweep passed the model id alone, which `run --model` refuses."""
+    (model,) = [model for model in run_sweep.MODELS if model.label == label]
+    (job,) = run_sweep.build_jobs(
+        [dataclasses.replace(model, reps=1)], ["fixture"], bench_repo / "sweep"
+    )
+    run_sweep.run_job(job, bench_repo / "gitconfig", timeout_s=90, keep=False)
+    calls = [json.loads(line) for line in (bench_repo / "calls.jsonl").read_text().splitlines()]
+    argv = next(call["argv"] for call in calls if call["argv"][2] == "run")
+    config = config_model.Config.model_validate(
+        {
+            "providers": {
+                "anthropic": {"backend": "anthropic"},
+                "openrouter": {"backend": "openai", "base_url": "https://openrouter.ai/api/v1"},
+            }
+        }
+    )
+    driver = config.selected_driver("worker", argv[argv.index("--model") + 1])
+    assert driver.route == kinds.ModelRoute(model.provider, model.slug)
 
 
 def test_bundled_jail_lookup_needs_no_cargo_build(

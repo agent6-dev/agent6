@@ -159,7 +159,7 @@ def run_job(job: Job, gitconfig: Path, timeout_s: float, keep: bool) -> Job:
     env.update(
         {
             "AGENT6_JAIL_BIN": str(JAIL_BIN),
-            "AGENT6_REALWORLD_MODEL": job.model.slug,
+            "AGENT6_REALWORLD_MODEL": f"{job.model.provider}/{job.model.slug}",
             "AGENT6_REALWORLD_TASK_FILTER": job.task,
             "BENCH_ROOT": str(job.bench_root),
             "GIT_CONFIG_GLOBAL": str(gitconfig),
