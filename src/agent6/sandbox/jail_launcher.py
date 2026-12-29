@@ -183,6 +183,8 @@ def policy_spec(policy: kinds.JailPolicy) -> dict[str, Any]:
     Returns:
         Each policy field under its launcher key; `hide_paths` also holds agent6's private dirs.
     """
+    # A `.git` link and the folder it leads to are one mount.
+    protected = dict.fromkeys(str(p.resolve()) for p in policy.extra_protect_paths)
     return {
         "isolation": policy.isolation,
         "cwd": str(policy.cwd if policy.isolation == "none" else policy.cwd.resolve()),
@@ -196,7 +198,7 @@ def policy_spec(policy: kinds.JailPolicy) -> dict[str, Any]:
         "home": dict(policy.env).get("HOME", ""),
         "home_links": [[str(place), str(path)] for place, path in policy.home_links],
         "extra_device_paths": [str(p) for p in policy.extra_device_paths],
-        "extra_protect_paths": [str(p.resolve()) for p in policy.extra_protect_paths],
+        "extra_protect_paths": list(protected),
         "tool_paths": [str(p) for p in policy.tool_paths],
         # The builtin private set is unioned at this one choke point, so no policy can omit it:
         # secrets and state never enter the jail even under a $HOME-wide grant.

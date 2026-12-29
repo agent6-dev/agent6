@@ -285,7 +285,7 @@ docs/sandbox/facts.sh DIR
 | read | the workspace, `sandbox.extra_read_paths`, `sandbox.extra_write_paths`, repo memory ([`harness.memory`](config.md#harness)) and this session's saved outputs |
 | write | the workspace, `sandbox.extra_write_paths` and repo memory |
 | never read or write | `sandbox.hide_paths`, agent6's own config dir and the rest of its state base |
-| never write | the project's own `.git` (unless `sandbox.protect_git = "off"` or `git.control = "model"`), virtualenvs, `site-packages`, a running machine's `.asm.toml` and `scripts/` |
+| never write | the project's own `.git` and the git directory it names (unless `sandbox.protect_git = "off"` or `git.control = "model"`), virtualenvs, `site-packages`, a running machine's `.asm.toml` and `scripts/` |
 
 - The boundary comes from config values: a degradation of `auto` never widens it.
 - agent6 follows a link in a granted path only where root owns the link and its folder and you cannot write that folder.
@@ -404,6 +404,9 @@ A child's or machine's clone sends its commits from its own jail; under `none` n
 - A `.git` a jailed command can write is as untrusted as a script the model wrote: it can name another repository's objects.
   Your own `git` in such a checkout is your act: it follows that `.git` as git does.
 - `git.control = "agent6"` is enforced where `.git` is read-only to jailed commands.
+- Where `.git` is read-only, so are the git directory and the common directory that it names in the workspace when a session starts.
+  If one lies below the workspace's first level, commands cannot write in the first-level folder that holds it.
+  A command can still replace a `.git` that is a link.
 - A nested `.git` is workspace content, writable like any other file.
 
 ## Secrets

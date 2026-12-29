@@ -771,6 +771,37 @@ def _home_links(
     )
 
 
+def first_level(root: pathlib.Path, path: pathlib.Path) -> pathlib.Path:
+    """Return what a `full` jail binds read-only so that a path in the workspace keeps its name.
+
+    A mount pins its own name and no folder above it.
+
+    Args:
+        root: The workspace, resolved.
+        path: The path in it, resolved.
+
+    Returns:
+        The path directly below the workspace that holds the path, or is it.
+    """
+    return root.joinpath(*path.relative_to(root).parts[:1])
+
+
+def git_protected(root: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """Return what a `full` jail binds read-only so that no command writes the git dirs.
+
+    Args:
+        root: The workspace.
+
+    Returns:
+        `.git`, which can be missing or a link, then the `first_level` of each of `paths.git_dirs`
+        that lies in the workspace.
+    """
+    real = root.resolve()
+    dirs = paths.git_dirs(paths.checkout_root(real))
+    kept = [first_level(real, git_dir) for git_dir in dirs if real in git_dir.parents]
+    return tuple(dict.fromkeys((real / ".git", *kept)))
+
+
 def jail_policy(
     root: pathlib.Path,
     config: config_model.Config,
@@ -803,7 +834,7 @@ def jail_policy(
         extra_ro_paths: Real paths granted read-only beyond the config's. The launcher refuses
             one that became a link since the caller resolved it.
         extra_rw_paths: Paths granted read-write beyond the config's.
-        extra_protect_paths: Paths re-bound read-only beyond `.git`.
+        extra_protect_paths: Paths re-bound read-only beyond `git_protected`.
         network: A caller's own network answer; see `resolve_network`.
         env_base: The child's env instead of the passthrough set; the jail defaults (PATH, HOME,
             the `[git.commit]` identity, the uv and bytecode settings) apply either way.
@@ -836,7 +867,7 @@ def jail_policy(
     # Landlock, whose recursive root grant cannot exclude `.git` without costing every top-level
     # write. The in-process edit tools refuse `.git` writes at every level.
     if config.protects_git and isolation == "full":
-        protect_paths.append((root / ".git").resolve())
+        protect_paths.extend(git_protected(root))
     protect_paths.extend(extra_protect_paths)
     policy_kwargs: dict[str, Any] = {}
     if timeout_s is not None:

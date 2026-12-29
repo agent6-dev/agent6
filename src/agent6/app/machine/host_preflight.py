@@ -214,8 +214,8 @@ def protected_at(
 ) -> tuple[pathlib.Path, ...]:
     """Return what a state's jail binds read-only and its edit tools refuse to write.
 
-    A mount pins its own name and no folder above it, so at `full` a file in a subfolder is kept
-    by the whole folder directly below `cwd` that holds it.
+    At `full` a file in a subfolder is kept by the whole folder directly below `cwd` that holds it
+    (`tools.policy.first_level`).
 
     Args:
         isolation: The state's isolation level.
@@ -228,8 +228,7 @@ def protected_at(
     if isolation != "full":
         return tuple(protect_paths)
     root = cwd.resolve()
-    kept = (root.joinpath(*path.relative_to(root).parts[:1]) for path in protect_paths)
-    return tuple(dict.fromkeys(kept))
+    return tuple(dict.fromkeys(tools_policy.first_level(root, path) for path in protect_paths))
 
 
 def movable_warnings(

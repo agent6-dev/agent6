@@ -27,7 +27,7 @@ from agent6.ui.cli import exec_cmds
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper
-from tests import link_env, linked_worktree_env
+from tests import git_layouts, link_env, linked_worktree_env
 from tests.unit import test_skill_folders
 
 # Pytest keeps its files in the host's /tmp by default, which `partial` grants.
@@ -300,6 +300,20 @@ def test_an_entry_that_no_command_can_move_starts(disk: pathlib.Path) -> None:
     # A read grant moves nothing: a deep entry that it alone shows keeps its name.
     reads = _cfg(extra_read_paths=[str(you)], hide_paths=[str(you / "data/app.env")])
     assert _refusal(reads, ws) is None
+
+
+def test_an_entry_in_the_folder_that_holds_the_git_dir_keeps_its_name(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`full` binds the whole folder read-only for the git dir, so no command renames it."""
+    ws = git_layouts.make(tmp_path, "several levels down").workspace
+    entry = ws / "build/keys/app.env"
+    entry.parent.mkdir()
+    entry.touch()
+    assert _refusal(_cfg(hide_paths=[str(entry)]), ws) is None
+    advice = f"Set the entry to {ws / 'build'}, or keep the file outside {ws}."
+    said = _refusal(_cfg(hide_paths=[str(entry)], protect_git="off"), ws)
+    assert said == _entry_refused(entry, ws / "build", advice)
 
 
 def test_partial_and_none_judge_an_entry_as_before(disk: pathlib.Path) -> None:

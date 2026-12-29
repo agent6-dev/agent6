@@ -13,6 +13,44 @@ import sys
 import pytest
 
 from agent6 import paths
+from tests import child_env, git_layouts
+
+
+@pytest.mark.parametrize("kind", [*git_layouts.INSIDE, *git_layouts.OUTSIDE])
+def test_the_git_dirs_of_a_checkout_are_the_folders_git_names(
+    tmp_path: pathlib.Path, kind: str
+) -> None:
+    made = git_layouts.make(tmp_path, kind)
+    assert paths.git_dirs(paths.checkout_root(made.workspace)) == made.dirs
+
+
+@pytest.mark.parametrize(
+    ("store", "text"),
+    [
+        ("meta.git ", "gitdir: meta.git \n"),
+        ("meta.git", "gitdir: meta.git\r\n\r\n"),
+        ("meta.git", "gitdir:meta.git\n"),
+        ("meta.git", " gitdir: meta.git\n"),
+        ("meta.git", "gitdir: meta.git\nmore\n"),
+    ],
+)
+def test_a_git_file_is_read_as_git_reads_it(tmp_path: pathlib.Path, store: str, text: str) -> None:
+    """A name that ends in a space lost it, and a file git refuses was read."""
+    ws = tmp_path.resolve() / "ws"
+    child_env.git(tmp_path, "init", "-q", "--separate-git-dir", str(ws / store), str(ws))
+    (ws / ".git").write_bytes(text.encode())
+    ask = ["git", "-C", str(ws), "rev-parse", "--absolute-git-dir"]
+    said = subprocess.run(ask, capture_output=True, text=True, check=False)
+    named = (pathlib.Path(said.stdout.removesuffix("\n")),) if said.returncode == 0 else ()
+    assert paths.git_dirs(ws) == named
+
+
+@pytest.mark.parametrize("kind", git_layouts.BROKEN)
+def test_a_git_file_that_names_no_repository_has_no_git_dir(
+    tmp_path: pathlib.Path, kind: str
+) -> None:
+    """Not even an existing folder that the file names, which git takes for no repository."""
+    assert paths.git_dirs(git_layouts.broken(tmp_path, kind)) == ()
 
 
 def test_a_nul_in_a_git_file_names_no_git_dir(tmp_path: pathlib.Path) -> None:
@@ -33,6 +71,22 @@ def test_a_fifo_in_the_place_of_a_git_file_is_never_read(tmp_path: pathlib.Path,
         (ws / ".git").write_text("gitdir: entry\n", encoding="utf-8")
     os.mkfifo(ws / fifo)
     assert paths.linked_worktree_git_dir(ws) is None
+    assert paths.git_dirs(ws) == (() if fifo == ".git" else (ws / "entry",))
+
+
+def test_the_git_dir_that_a_start_recorded_counts_beside_the_one_the_file_names_now(
+    tmp_path: pathlib.Path,
+) -> None:
+    """agent6's own git keeps to the record, where a command has rewritten the file since."""
+    made = git_layouts.make(tmp_path, "worktree around its repository")
+    planted = made.workspace / "planted"
+    child_env.git(tmp_path, "init", "-q", "--bare", str(planted))
+    paths.write_git_exposure(made.workspace, paths.GitExposure("partial", made.common))
+    (made.workspace / ".git").write_text("gitdir: planted\n", encoding="utf-8")
+    assert paths.git_dirs(made.workspace) == (planted, made.common)
+    # A record outlives the repository: a folder that is gone is none of git's.
+    (made.workspace / "main").rename(tmp_path / "moved")
+    assert paths.git_dirs(made.workspace) == (planted,)
 
 
 def test_a_linked_worktree_pointer_with_an_undecodable_commondir_reads_as_none(

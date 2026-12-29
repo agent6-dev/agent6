@@ -441,12 +441,11 @@ def for_checkout(
         if worktree_git_dir is not None:
             env["GIT_DIR"] = str(worktree_entry(checkout, worktree_git_dir))
             env["GIT_WORK_TREE"] = str(checkout)
-        dot_git = (checkout / ".git").resolve()
         jailed = dataclasses.replace(
             commands,
             env=tuple(sorted({**dict(commands.env), **env}.items())),
             # `.git` turns writable where the commands' jail binds it read-only.
-            extra_protect_paths=tuple(p for p in commands.extra_protect_paths if p != dot_git),
+            extra_protect_paths=(),
             extra_ro_paths=tuple(p for p in commands.extra_ro_paths if p not in git_dirs),
             extra_rw_paths=(*commands.extra_rw_paths, *git_dirs),
             home_links=(),

@@ -3,8 +3,8 @@
 """Content handlers: agent6_docs, read_file, apply_edit and apply_patch.
 
 All run in-process, never through the jail, so the write handlers carry their own
-protected-path guard (`refuse_protected_writes`): `.git` under `protect_git`, an in-repo
-virtualenv or installed-package tree, and the operator's `extra_protect_paths`.
+protected-path guard (`refuse_protected_writes`): `.git` and the git dirs under `protect_git`, an
+in-repo virtualenv or installed-package tree, and the operator's `extra_protect_paths`.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ import stat
 from typing import TYPE_CHECKING, Any
 
 from agent6 import media, path_safety, terminal
-from agent6.config import model as config_model
 from agent6.tools import (
     docs_bundle,
     edit_diag,
@@ -273,38 +272,38 @@ def _refuse_env_write(candidate: str, resolved: path_safety.SafePath) -> None:
 
 
 def refuse_protected_writes(
-    path: str,
-    config: config_model.Config,
-    extra_protect_paths: tuple[pathlib.Path, ...],
-    resolved: path_safety.SafePath | None = None,
+    path: str, ctx: dispatch.ToolContext, resolved: path_safety.SafePath | None = None
 ) -> None:
-    """Refuse an in-process edit into a protected location, at both isolation levels.
+    """Refuse an in-process edit into a protected location, at every isolation level.
 
-    `.git` under `protect_git`, a virtualenv or installed-package tree, and the extra protect
-    paths (a machine bundle's `.asm.toml` and `scripts/`), which the jail marks read-only for
-    `run_command` but an in-process edit would otherwise rewrite.
+    `.git` and the run's git dirs under `protect_git`, a virtualenv or installed-package tree, and
+    the extra protect paths (a machine bundle's `.asm.toml` and `scripts/`), which the jail marks
+    read-only for `run_command` but an in-process edit would otherwise rewrite.
 
     Args:
         path: The path the model gave.
-        config: The run's config.
-        extra_protect_paths: The operator's and the machine's protected paths.
+        ctx: The workspace and write policy.
         resolved: The contained path, when the caller has resolved it.
 
     Raises:
         ToolError: The path lies in a protected location.
     """
-    if config.protects_git:
-        _refuse_protected_write(path, ".git", why="git history/metadata", resolved=resolved)
-    if resolved is not None:
-        _refuse_env_write(path, resolved)
-    if resolved is not None and extra_protect_paths:
-        target = resolved.abs_path
-        for prot in extra_protect_paths:
-            if path_safety.path_within(target, prot):
-                raise tool_errors.ToolError(
-                    f"Refusing to write to a protected path (machine bundle): {path!r} "
-                    f"resolves under {prot}"
-                )
+    why, root = "git history/metadata", ctx.workspace.root
+    if ctx.config.protects_git:
+        _refuse_protected_write(path, ".git", why=why, resolved=resolved)
+    if resolved is None:
+        return
+    for git_dir in ctx.git_dirs if ctx.config.protects_git else ():
+        if path_safety.path_within(resolved.abs_path, git_dir):
+            shown = git_dir.relative_to(root) if git_dir.is_relative_to(root) else git_dir
+            raise tool_errors.ToolError(f"Refusing to write under {shown}/ ({why}): {path!r}")
+    _refuse_env_write(path, resolved)
+    for prot in ctx.extra_protect_paths:
+        if path_safety.path_within(resolved.abs_path, prot):
+            raise tool_errors.ToolError(
+                f"Refusing to write to a protected path (machine bundle): {path!r} "
+                f"resolves under {prot}"
+            )
 
 
 def _existing_text(sp: path_safety.SafePath, rel_path: str) -> str | None:
@@ -390,9 +389,9 @@ def apply_edit(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ToolRe
             a missing one, an `old_string` is absent or not unique, or nothing would be written.
     """
     args = schema.ApplyEditInput.model_validate(raw)
-    refuse_protected_writes(args.path, ctx.config, ctx.extra_protect_paths)
+    refuse_protected_writes(args.path, ctx)
     sp = ctx.workspace.resolve_write(args.path)
-    refuse_protected_writes(args.path, ctx.config, ctx.extra_protect_paths, sp)
+    refuse_protected_writes(args.path, ctx, sp)
     applied: list[str] = []
     existing = _existing_text(sp, args.path)
     new_content = existing
@@ -464,19 +463,12 @@ def _first_repeated(paths: list[pathlib.Path]) -> pathlib.Path | None:
 
 
 def _stage_patch_section(
-    ws: path_safety.Workspace,
-    config: config_model.Config,
-    extra_protect_paths: tuple[pathlib.Path, ...],
-    *,
-    path_arg: str,
-    section: str,
+    ctx: dispatch.ToolContext, *, path_arg: str, section: str
 ) -> tuple[path_safety.SafePath, str, str | None, str | None, tuple[str, ...]]:
     """Resolve, security-check and apply one single-file patch section in memory.
 
     Args:
-        ws: The workspace the path resolves in.
-        config: The run's config.
-        extra_protect_paths: The operator's and the machine's protected paths.
+        ctx: The workspace and write policy.
         path_arg: The explicit `path` argument, or "" to take the patch header's.
         section: The section's text.
 
@@ -497,9 +489,9 @@ def _stage_patch_section(
         ) from exc
     target = path_arg or derived_path
     # Security checks on the write location come before the header-agreement check.
-    refuse_protected_writes(target, config, extra_protect_paths)
-    sp = ws.resolve_write(target)
-    refuse_protected_writes(target, config, extra_protect_paths, sp)
+    refuse_protected_writes(target, ctx)
+    sp = ctx.workspace.resolve_write(target)
+    refuse_protected_writes(target, ctx, sp)
     if path_arg and path_arg != derived_path:
         raise tool_errors.ToolError(
             f"apply_patch: `path` argument {path_arg!r} disagrees with the patch "
@@ -549,7 +541,7 @@ def apply_patch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ToolR
     healed_all: list[str] = []
     for section in sections:
         sp, target, existing, new_content, healed = _stage_patch_section(
-            ctx.workspace, ctx.config, ctx.extra_protect_paths, path_arg=args.path, section=section
+            ctx, path_arg=args.path, section=section
         )
         healed_all.extend(healed)
         seen_paths.append(sp.abs_path)

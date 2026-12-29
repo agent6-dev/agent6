@@ -196,12 +196,9 @@ def test_a_parent_swapped_after_the_check_creates_nothing_outside(
     real_guard = fs_tools.refuse_protected_writes
 
     def swap_after_the_check(
-        path: str,
-        config: config_model.Config,
-        extra_protect_paths: tuple[pathlib.Path, ...],
-        resolved: path_safety.SafePath | None = None,
+        path: str, ctx: dispatch.ToolContext, resolved: path_safety.SafePath | None = None
     ) -> None:
-        real_guard(path, config, extra_protect_paths, resolved)
+        real_guard(path, ctx, resolved)
         if resolved is not None:
             _swap_parent_for_a_link_out(root, outside)
 

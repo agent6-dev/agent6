@@ -101,6 +101,7 @@ class ToolContext:
 
     workspace: path_safety.Workspace
     config: config_model.Config
+    git_dirs: tuple[pathlib.Path, ...]
     extra_protect_paths: tuple[pathlib.Path, ...]
     resolved_skills: Callable[[], skills.ResolvedSkills]
     skill_reach: skill_folders.SessionReach | None
@@ -232,6 +233,8 @@ class ToolDispatcher:
         self.allowed_tools: tuple[str, ...] | None = None
         self._call_seq = itertools.count(1)
         self.extra_protect_paths = extra_protect_paths
+        # Read once, as the commands' jail does: a command can rewrite a `.git` file below `full`.
+        self._git_dirs = paths.git_dirs(paths.checkout_root(self._root))
         self._events = events
         self._prompts = prompts or operator_prompts.OperatorPrompts(
             journal=self._emit, session_dir=session_dir
@@ -638,6 +641,7 @@ class ToolDispatcher:
         return ToolContext(
             workspace=self._ws,
             config=self._config,
+            git_dirs=self._git_dirs,
             extra_protect_paths=self.extra_protect_paths,
             resolved_skills=self.resolved_skills,
             skill_reach=access.skill_reach if access is not None else None,

@@ -293,11 +293,16 @@ def _git_rows(
     git_grant: pathlib.Path | None,
     access: Callable[[pathlib.Path], str],
 ) -> list[Row]:
+    dirs = agent6_paths.git_dirs(agent6_paths.checkout_root(root))
     paths = [(root / ".git").resolve()] if (root / ".git").exists() else []
+    # The entry of a linked worktree lies in its repository's git dir, whose row stands for both.
+    paths += [d for d in dirs if root in d.parents and not any(o in d.parents for o in dirs)]
     if git_grant is not None:
         paths.append(git_grant)
+    kept = tools_policy.git_protected(root) if selected == "full" and cfg.protects_git else ()
+    around = [path for path in kept if any(path in d.parents for d in dirs)]
     rows: list[Row] = []
-    for path in paths:
+    for path in dict.fromkeys((*paths, *around)):
         mode = access(path)
         note = f"sandbox.protect_git: configured {cfg.sandbox.protect_git}, "
         if mode == "--":
@@ -306,6 +311,7 @@ def _git_rows(
             note += "read-only: repository metadata grant for this linked worktree"
         elif mode == "ro":
             note += "read-only under full"
+            note += ": it holds the repository's git dir" if path in around else ""
         else:
             note += "writable"
             if cfg.sandbox.protect_git != "off":
@@ -452,9 +458,12 @@ def _command_rules(
         # Landlock checks the folder a tool folder's path leads to, and its row names the path.
         launched = tool_paths.bound(path for path, _real in grants.tools)
         rules += [Row("ro", real) for path, real in grants.tools if path in launched]
-    git = ws.root / ".git"
-    if selected == "full" and cfg.protects_git and git.resolve().is_relative_to(ws.root):
-        rules.append(Row("ro", git.resolve()))
+    if selected == "full":
+        kept = tools_policy.git_protected(ws.root) if cfg.protects_git else ()
+        # A run's read grant on the repository of a linked worktree, bound after the workspace.
+        linked = agent6_paths.linked_worktree_git_dir(ws.root)
+        real = (path.resolve() for path in (*kept, *((linked,) if linked is not None else ())))
+        rules += [Row("ro", path) for path in real if path.is_relative_to(ws.root)]
     masked = {
         p.resolve()
         for p in agent6_paths.hidden_paths(pathlib.Path(p) for p in cfg.sandbox.hide_paths)

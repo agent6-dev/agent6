@@ -703,7 +703,7 @@ def _git_places(
 
     Returns:
         Each path once, the checkouts first. Without what lies in the workspace: commands write
-        that with no grant, all but the `.git` that the jail protects.
+        that with no grant, all but what the jail protects (`tools_policy.git_protected`).
     """
     own, source = _OF_A_MACHINE if cloned else _OF_A_SESSION
     checkout, repository = paths.checkout_root(root), launch.repository(root)
@@ -1203,13 +1203,13 @@ def pinned_paths(
     Args:
         cfg: The resolved config.
         root: The workspace.
-        protected: The paths protected beside `.git`.
+        protected: The paths protected beside `tools_policy.git_protected`.
 
     Returns:
-        The hidden paths, `.git` where the config protects it, and the others.
+        The hidden paths, `tools_policy.git_protected` where git is protected, and the others.
     """
     hidden = paths.hidden_paths(pathlib.Path(p) for p in cfg.sandbox.hide_paths)
-    git = (root / ".git",) if cfg.protects_git else ()
+    git = tools_policy.git_protected(root) if cfg.protects_git else ()
     return tuple(p.resolve() for p in (*hidden, *git, *protected))
 
 

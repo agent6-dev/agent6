@@ -459,6 +459,27 @@ def _named_by(file: pathlib.Path, prefix: str = "") -> pathlib.Path | None:
     return file.parent / named
 
 
+def git_dirs(checkout: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """Return the folders that git reads a checkout's repository from, wherever they lie.
+
+    No git runs: agent6's own git gets a jail that is built from the answer.
+
+    Args:
+        checkout: The folder that holds `.git`.
+
+    Returns:
+        What `git rev-parse` names as the git dir and the common dir, then the git dir that the
+        checkout's `.git` access record holds; resolved, each once, without a missing one.
+    """
+    dot_git, held = checkout / ".git", git_exposure(checkout)
+    git_dir = dot_git if dot_git.is_dir() else _named_by(dot_git, "gitdir: ")
+    found = [held.git_dir if held is not None else None]
+    # git takes no folder without a HEAD for a repository.
+    if git_dir is not None and os.path.lexists(git_dir / "HEAD"):
+        found = [git_dir, _named_by(git_dir / "commondir"), *found]
+    return tuple(dict.fromkeys(d.resolve() for d in found if d is not None and d.is_dir()))
+
+
 def linked_worktree_git_dir(root: pathlib.Path) -> pathlib.Path | None:
     """Return the repository git dir of a linked worktree, or None for any other checkout.
 

@@ -373,6 +373,8 @@ A renamed or removed config key stops the config from loading with a message tha
   `unpack` warns before it asks.
 - A start checks the linked worktree's own `.agent6/` and refuses commands if it cannot inspect `.agent6/`.
 - Under `full`, `sandbox.protect_git = "on"`, or `"auto"` with `git.control = "agent6"`, refuses a write grant from another checkout over the repository or into its git directory.
+- `sandbox.protect_git` covers the git directory that a `.git` file or link names inside the workspace: `full` keeps it read-only to commands, and the edit tools refuse it.
+  If it lies below the workspace's first level, commands cannot write in the first-level folder that holds it.
 - Where jailed commands can write `.git`, a start copies shared git object files and refuses symbolic links in the object store.
 - When agent6 has recorded that commands could write a repository's `.git`, local clones and fetches use the source's git jail where it applies.
   `git.backend = "gitoxide"` refuses a clone, fetch or linked worktree that needs that jail.
