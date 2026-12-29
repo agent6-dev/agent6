@@ -55,6 +55,7 @@ from agent6.viewmodel.session import view as state_view
 # composer bars route off it, so serving the previous state for a heartbeat lies.
 _STATUS_NOW_EVENTS = journal_types.SESSION_START_EVENTS | {
     "session.stop",
+    "session.undone",
     "approval.prompt",
     "approval.answer",
     "question.prompt",
@@ -472,6 +473,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self._settle_sent()
             self._reread_resume_rows()
         if event.get("type") in _STATUS_NOW_EVENTS:
+            self._manifest_due = 0.0
             self._refresh_dir_status()
         # Replaying a finished run floods hundreds of events on open; the 0.2s tick repaints
         # once, and stream deltas take the light repaint.
@@ -512,10 +514,12 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         merge = self._merge if self.state.finished else merges.MergeState()
         unreadable = self.unreadable
         blocker = self.manifest_resume_blocker
+        holds = self._policy
         # Manifest changes are polled every five seconds, not on each repaint.
         if time.monotonic() >= self._manifest_due:
             self._manifest_due = time.monotonic() + 5.0
             merge = merges.MergeState()
+            holds = ""
             try:
                 manifest = sessions_manifest.read_manifest(self.session_dir)
             except sessions_manifest.ManifestError as exc:
@@ -533,7 +537,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                     self._dirty = True
                 if self.state.finished:
                     merge = self._read_merge_state(manifest, status[0])
-        holds = policy.border_line(self._resumed_dir)
+                holds = self._border_line(manifest)
         seen = (
             self.dir_status,
             self._merge,
@@ -552,6 +556,16 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                 theme.withdraw(self, *self._stop_notices)
                 self._stop_notices.clear()
             self._conv.refresh_liveness()
+
+    def _border_line(self, manifest: sessions_manifest.SessionManifest) -> str:
+        """Return `policy.border_line` for the session that the message box writes to."""
+        resumed = self._resumed_dir
+        if resumed != self.session_dir:
+            try:
+                manifest = sessions_manifest.read_manifest(resumed)
+            except sessions_manifest.ManifestError:
+                return ""
+        return policy.border_line(resumed, manifest)
 
     def _read_merge_state(
         self, manifest: sessions_manifest.SessionManifest, word: str
@@ -729,6 +743,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             return False
         child, text = result
         self._continue_child = child
+        self._manifest_due = 0.0  # the border describes the fork's sandbox now
         self._fill_composers(text)
         # This view shows the rewind notice. The journaled undone event announces the fork.
         self.notify("\n".join(line.removeprefix("[agent6] ") for line in said), timeout=12)
@@ -1143,6 +1158,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self.notify(f"forked to {child} (unstarted); start it: agent6 resume {child} --steer …")
             return
         self._continue_child = child
+        self._manifest_due = 0.0  # the border describes the fork's sandbox now
         self.notify(f"forked to {child}; type what it should do below (Enter resumes it)")
         self._conv.refresh_liveness()
         with contextlib.suppress(query.NoMatches):

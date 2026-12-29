@@ -124,11 +124,8 @@ def test_the_border_names_the_commands_mode_that_holds_now(
     ipc_approvals.record_answer(tmp_path, answer, scope, ipc_approvals.SCOPE_ANSWERS)
     if away:
         ipc_approvals.set_away_mode(tmp_path, away)
-    assert policy.border_line(tmp_path) == f"isolation full · network host · run_commands {holds}"
-
-
-def test_an_unreadable_dirs_border_names_no_policy(tmp_path: pathlib.Path) -> None:
-    assert policy.border_line(tmp_path) == ""
+    said = policy.border_line(tmp_path, manifest.read_manifest(tmp_path))
+    assert said == f"isolation full · network host · run_commands {holds}"
 
 
 def test_a_childs_border_follows_the_answers_its_live_run_holds(tmp_path: pathlib.Path) -> None:
@@ -147,9 +144,9 @@ def test_a_childs_border_follows_the_answers_its_live_run_holds(tmp_path: pathli
     stamps.write_manifest(child / manifest.MANIFEST_NAME, saved)
     ipc_approvals.set_session_allow(parent, ipc_approvals.COMMAND_SCOPE)
     settings = "isolation full · network session · run_commands"
-    assert policy.border_line(child) == f"{settings} allow (this session)"
+    assert policy.border_line(child, saved) == f"{settings} allow (this session)"
     process.clear_worker_pid(parent)
-    assert policy.border_line(child) == f"{settings} ask"
+    assert policy.border_line(child, saved) == f"{settings} ask"
 
 
 def _target_event(

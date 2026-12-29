@@ -193,24 +193,22 @@ def approval_line(
     return f"runs under isolation {isolation} · network {network}"
 
 
-def border_line(session_dir: pathlib.Path) -> str:
+def border_line(session_dir: pathlib.Path, m: manifest.SessionManifest) -> str:
     """Describe a session's command sandbox as it holds now, for its message box's border.
 
     An answer for the session or its away mode replaces a `run_commands` of `ask`.
 
     Args:
         session_dir: The session's state dir.
+        m: Its manifest.
 
     Returns:
         `short_form` of the launch, with `run_commands allow (this session)` where the session's
-        commands no longer follow it; "" when the manifest cannot be read.
+        commands no longer follow it.
     """
-    try:
-        launched = manifest_policy(manifest.read_manifest(session_dir))
-    except manifest.ManifestError:
-        return ""
+    launched = manifest_policy(m)
     # The run that answers a child's prompts holds the child's standing answers too.
-    shared = lineage.live_launch(session_dir).get("standing_dir")
+    shared = lineage.live_launch(session_dir, m.parallel).get("standing_dir")
     holder = pathlib.Path(shared) if isinstance(shared, str) else session_dir
     holds = ipc_approvals.effective_run_commands(launched.run_commands, holder)
     if holds != launched.run_commands:

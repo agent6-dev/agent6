@@ -912,8 +912,6 @@ def test_a_view_that_continues_as_a_fork_names_the_forks_commands_mode(
     """An answer for the session stands for no fork of it, and the next message goes to the fork."""
     run, fork = tmp_path / "live-run-NNNNNN", tmp_path / "live-run-NNNNNN-fork"
     _live_run(run)
-    _append(run, {"type": "session.stop", "reason": "interactive_stop"})
-    (run / "worker.pid").unlink()
     fork.mkdir()
     for session in (run, fork):
         _stamp(session, "ask")
@@ -924,7 +922,9 @@ def test_a_view_that_continues_as_a_fork_names_the_forks_commands_mode(
         async with app.run_test(size=(120, 40)) as pilot:
             await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
             await _border_says(app, pilot, "allow (this session)")
-            app._continue_child = fork.name
+            _append(run, {"type": "session.undone", "new_session_id": fork.name})
+            (run / "worker.pid").unlink()
+            _append(run, {"type": "session.stop", "reason": "undone"})
             await _border_says(app, pilot, "ask")
 
     asyncio.run(scenario())

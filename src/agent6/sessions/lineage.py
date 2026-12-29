@@ -29,22 +29,20 @@ def fork_source(session_dir: pathlib.Path) -> pathlib.Path | None:
     return session_dir.parent / parent if parent else None
 
 
-def live_launch(session_dir: pathlib.Path) -> dict[str, object]:
+def live_launch(
+    session_dir: pathlib.Path, place: manifest.ParallelLineage | None
+) -> dict[str, object]:
     """Read the launch file of a child whose parent runs.
 
     A child that is resumed on its own, after its parent has ended, runs under none of it.
 
     Args:
         session_dir: The session's directory.
+        place: Its manifest's `parallel`; None for a session that no other dispatched.
 
     Returns:
-        The file's keys; {} for a session that no other dispatched, one whose parent has ended
-        and one whose file cannot be read.
+        The file's keys; {} without a place, a live parent or a file that can be read.
     """
-    try:
-        place = manifest.read_manifest(session_dir).parallel
-    except manifest.ManifestError:
-        return {}
     if place is None:
         return {}
     state = layout.layout_of(session_dir).state_dir

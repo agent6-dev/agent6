@@ -305,11 +305,16 @@ def _session_sets(
     return found
 
 
+def _place(session_dir: pathlib.Path) -> sessions_manifest.ParallelLineage | None:
+    """Return a child's place, None for a session no other dispatched."""
+    with contextlib.suppress(sessions_manifest.ManifestError):
+        return sessions_manifest.read_manifest(session_dir).parallel
+    return None
+
+
 def _parent_is_live(session_dir: pathlib.Path, dirs: dict[str, pathlib.Path]) -> bool:
     """Return whether the session that dispatched this one runs: it relays the child's prompts."""
-    place = None
-    with contextlib.suppress(sessions_manifest.ManifestError):
-        place = sessions_manifest.read_manifest(session_dir).parallel
+    place = _place(session_dir)
     parent = dirs.get(place.parent) if place is not None else None
     return parent is not None and process.worker_is_alive(parent)
 
@@ -326,9 +331,8 @@ def parent_can_answer(session_dir: pathlib.Path, prompt: state_types.QuestionPro
     Returns:
         True under `harness.parallel.parent_answers`, while the parent runs.
     """
-    return (
-        not prompt.from_harness and lineage.live_launch(session_dir).get("parent_answers") is True
-    )
+    place = None if prompt.from_harness else _place(session_dir)
+    return lineage.live_launch(session_dir, place).get("parent_answers") is True
 
 
 def waits_on_parent(session_dir: pathlib.Path) -> bool:
