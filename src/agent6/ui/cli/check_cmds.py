@@ -286,7 +286,7 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
 
 
 def _doctor_check_config(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
-    """Check the static config and the host's git: provider keys, the git policy, git's version.
+    """Check the static config and the host's git: keys, default model, git policy and version.
 
     Args:
         cfg: The config.
@@ -319,6 +319,15 @@ def _doctor_check_config(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         )
 
     print(f"  provider keys: {detail_env}")
+    if cfg.providers and cfg.models.resolve("default") is None:
+        detail_model = (
+            "no default model set; run `agent6 model default PROVIDER/MODEL`"
+            " (required before `agent6 run`)"
+        )
+        print(f"  default model: {detail_model}")
+        out.append(
+            kinds.DoctorCheck(name="config.default_model", status="INFO", detail=detail_model)
+        )
     detail_git = "push, --force and history rewrites are always refused; no setting enables them"
     print(f"  git policy: {detail_git}")
     out.append(kinds.DoctorCheck(name="config.git_policy", status="PASS", detail=detail_git))

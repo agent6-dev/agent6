@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import dataclasses
 import json
 import pathlib
@@ -19,7 +20,7 @@ from agent6 import host_path, paths
 from agent6.app import preflight, sandbox_paths
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.config import provider_config, secret_store
+from agent6.config import provider_config, secret_store, validation
 from agent6.providers import oauth, oauth_protocol, provider_types, transport
 from agent6.sandbox import detect, jail, landlock
 from agent6.sessions import event_log
@@ -129,8 +130,51 @@ def test_no_providers_is_info_not_pass(capsys: pytest.CaptureFixture[str]) -> No
     assert by_name["config.provider_keys"].status == "INFO"
     assert "agent6 connect" in by_name["config.provider_keys"].detail
     assert by_name["config.git_policy"].status == "PASS"
+    assert "config.default_model" not in by_name  # a provider comes first
     # Sections state facts; the one summary states every verdict.
     assert "[INFO]" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("models", "missing"),
+    [
+        ("", True),
+        ('[models.worker]\nmodel = "a/m"\n', True),
+        ('[models.default]\nmodel = "a/m"\n', False),
+    ],
+)
+def test_check_names_a_missing_default_model_where_a_run_refuses(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    models: str,
+    missing: bool,
+) -> None:
+    """With a provider and no default model, every row passed and the next `agent6 run` refused."""
+    monkeypatch.chdir(tmp_path)
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        f'[providers.a]\nbackend = "anthropic"\nauth_style = "none"\n{models}', encoding="utf-8"
+    )
+    with mock.patch.object(
+        transport, "http_request", side_effect=provider_types.ProviderError("offline")
+    ):
+        assert cli_entry.main(["check", "config"]) == 0
+    detail = (
+        "no default model set; run `agent6 model default PROVIDER/MODEL`"
+        " (required before `agent6 run`)"
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert (f"  default model: {detail}" in lines) is missing
+    assert (f"[INFO] config.default_model: {detail}" in lines) is missing
+    assert any("default_model" in line for line in lines) is missing
+    with (
+        pytest.raises(validation.ConfigError, match=r"No models\.default\.model configured")
+        if missing
+        else contextlib.nullcontext()
+    ):
+        config_model.load_config(config).require_runnable()
 
 
 def test_check_summary_carries_info_through(
