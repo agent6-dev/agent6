@@ -135,12 +135,12 @@ def test_every_spec_surface_refuses_an_unknown_word_with_the_roles(
     assert validate.directive_model_refusal(tmp_path, segments) == _NO_SUCH_ROLE
 
 
-def test_the_refusal_lists_what_a_config_without_providers_has() -> None:
+def test_the_refusal_names_the_command_a_config_without_providers_needs() -> None:
     with pytest.raises(validation.ConfigError) as exc:
         config_model.Config().child_settings("smal")
     assert str(exc.value) == (
         '"smal": no such role (roles: default, helper, planner, reviewer, worker);'
-        " name a model as provider/model (configured providers: (none))"
+        " name a model as provider/model: none is configured, run `agent6 connect`"
     )
 
 

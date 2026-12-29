@@ -530,18 +530,23 @@ class Config(pydantic.BaseModel):
         Raises:
             ConfigError: The selector lacks a provider or model, or the provider is unknown.
         """
-        known = ", ".join(sorted(self.providers)) or "(none)"
         try:
             route = validation.model_route(spec.strip())
         except ValueError as exc:
             raise validation.ConfigError(
-                f"{spec!r}: name the provider as provider/model (configured providers: {known})."
+                f"{spec!r}: name the provider as provider/model{self._provider_choices()}."
             ) from exc
         if route.provider not in self.providers:
             raise validation.ConfigError(
-                f"{spec!r}: unknown provider {route.provider!r} (configured providers: {known})."
+                f"{spec!r}: unknown provider {route.provider!r}{self._provider_choices()}."
             )
         return route
+
+    def _provider_choices(self) -> str:
+        """Return the end of a selector's refusal: the providers to name, or how to add one."""
+        if not self.providers:
+            return ": none is configured, run `agent6 connect`"
+        return f" (configured providers: {', '.join(sorted(self.providers))})"
 
     def _selected_route(self, selector: str) -> kinds.ModelRoute:
         """Resolve a session's, a child's or a judge's selector that is no role of this config.
@@ -563,10 +568,9 @@ class Config(pydantic.BaseModel):
         """Return the refusal of a word that names no role, which lists the roles that exist."""
         # As typed, except for a character no terminal shows.
         typed = json.dumps(word, ensure_ascii=not word.isprintable())
-        known = ", ".join(sorted(self.providers)) or "(none)"
         return (
             f"{typed}: no such role (roles: {', '.join(self.models.roles)}); name a model as"
-            f" provider/model (configured providers: {known})"
+            f" provider/model{self._provider_choices()}"
         )
 
     def role_settings(self, role: str) -> kinds.ModelSettings:

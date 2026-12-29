@@ -638,11 +638,21 @@ def test_a_blank_key_without_a_keyed_entry_says_what_the_config_holds(
     assert "WARNING" not in output.err
 
 
+@pytest.mark.parametrize(
+    ("route", "refusal"),
+    [
+        ("missing/m", "unknown provider 'missing'"),
+        ("missing", "name the provider as provider/model"),
+    ],
+)
 def test_model_refuses_a_route_without_any_provider(
-    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], route: str, refusal: str
 ) -> None:
-    assert cli_entry.main(["model", "worker", "missing/m"]) == 2
-    assert "configured providers: (none)" in capsys.readouterr().err
+    """The refusal listed "(configured providers: (none))" and not the command to type."""
+    assert cli_entry.main(["model", "worker", route]) == 2
+    assert capsys.readouterr().err == (
+        f"ERROR: {route!r}: {refusal}: none is configured, run `agent6 connect`.\n"
+    )
     assert not (iso / "agent6" / "config.toml").exists()
 
 
