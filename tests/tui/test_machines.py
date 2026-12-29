@@ -1108,8 +1108,9 @@ def test_watch_footer_steer_key_follows_liveness(tmp_path: pathlib.Path) -> None
             assert isinstance(screen, machmod.MachineWatchScreen)
             assert screen.check_action("steer", ()) is True  # live: the key is real
             (instance / "worker.pid").write_text("999999999\nturn", encoding="utf-8")  # dies
-            for _ in range(4):  # let the 0.5s poll observe the flip
-                await pilot.pause(0.3)
+            await waits.wait_for(
+                pilot, lambda: screen.check_action("steer", ()) is None, "Steer to dim"
+            )
             assert all(screen.check_action(a, ()) is None for a in ("steer", "poke", "stop"))
 
     asyncio.run(scenario())
@@ -2318,10 +2319,9 @@ def test_a_click_on_a_stale_lit_verb_explains_itself_once(tmp_path: pathlib.Path
             app.app_focus = False  # the operator clicked away to another window
             await pilot.pause()
             (instance / "worker.pid").unlink()  # the worker exits
-            for _ in range(8):
-                await pilot.pause(0.3)
-                if screen.check_action("stop", ()) is None:
-                    break
+            await waits.wait_for(
+                pilot, lambda: screen.check_action("stop", ()) is None, "Stop to be refused"
+            )
             stop = next(k for k in screen.query(FooterKey) if k.description == "Stop")
             assert not stop.has_class("-disabled"), "the blurred footer keeps its paint"
             app._notifications.clear()
