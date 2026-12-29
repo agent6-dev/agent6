@@ -47,8 +47,8 @@ CREATED = "[agent6] created a git repository in {}: the first commit holds {}\n"
 NO_REPOSITORY = "REFUSING: {} is not a git repository.\n"
 # The second line of the error for a repository that got no first commit.
 WAY_ON = (
-    '  Fix: commit there yourself (`git add -A && git commit -m "initial commit"`), then start'
-    " again. Where git refuses that too, its error names what to change first.\n"
+    '  Fix: commit there yourself (`git add -- FILE... && git commit -m "initial commit"`), then'
+    " start again. Where git refuses that too, its error names what to change first.\n"
 )
 BACKENDS = [
     "git",
@@ -211,7 +211,7 @@ def test_the_default_refuses_and_names_the_flag_first(
         "pass --git-init to `agent6 run` or `agent6 plan`, or set [git].auto_init = true\n"
         "       (agent6 then runs `git init` and commits the files here), or\n"
         "       run `agent6 init` (it offers to set up git for you), or\n"
-        '       `git init && git add -A && git commit -m "initial commit"`.\n'
+        '       `git init && git add -- FILE... && git commit -m "initial commit"`.\n'
     )
     assert folder.names() == ["app.py", "notes.txt"]
 
@@ -382,7 +382,7 @@ def test_a_start_under_a_git_that_git_cannot_read_creates_no_repository(
     assert refusal.startswith(NO_REPOSITORY.format(inner.root))
     assert refusal.partition("  Fix: ")[2] == (
         "run `agent6 init` (it offers to set up git for you), or\n"
-        '       `git init && git add -A && git commit -m "initial commit"`.\n'
+        '       `git init && git add -- FILE... && git commit -m "initial commit"`.\n'
         f"  --git-init and [git].auto_init create no repository here: {unread} exists.\n"
     )
     # A resumed parked start reaches the creation without the wall.
@@ -513,12 +513,13 @@ def test_the_way_on_from_a_failed_first_commit_works_where_git_refuses_the_opera
 
     said = capfd.readouterr().err
     assert "error: 'n0/' does not have a commit checked out" in said and WAY_ON in said
-    add = ["git", "-C", str(folder.root), "add", "-A"]
+    files = ["app.py", "n0", "notes.txt"]
+    add = ["git", "-C", str(folder.root), "add", "--", *files]
     refused = subprocess.run(add, check=False, capture_output=True, text=True)
     assert refused.returncode != 0 and "'n0/' does not have a commit checked out" in refused.stderr
     # What git's error names is changed, and the printed commands and the next start pass.
     _git(nested, "commit", "-q", "--allow-empty", "-m", "first")
-    _git(folder.root, "add", "-A")
+    _git(folder.root, "add", "--", *files)
     _git(folder.root, "commit", "-qm", "initial commit")
     assert folder.start("run", TASK) == 0
     assert _git(folder.root, "show", f"agent6/{folder.run_id()}:made.py") == "made = 1"

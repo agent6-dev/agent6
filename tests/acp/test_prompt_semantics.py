@@ -109,7 +109,7 @@ def test_a_first_parallel_prompt_is_refused_where_no_commit_can_start_a_child(
     cwd = test_session_lifecycle._repo(tmp_path)
     assert _refused(cwd, version, "/parallel Do it") == (
         "/parallel starts each child from a commit, and this repository has none. Commit first"
-        ' (`git add -A && git commit -m "initial commit"`), or run without /parallel.'
+        ' (`git add -- FILE... && git commit -m "initial commit"`), or run without /parallel.'
     )
 
 

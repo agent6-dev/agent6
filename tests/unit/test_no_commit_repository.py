@@ -463,7 +463,7 @@ def test_a_merge_names_the_other_session_that_changed_the_same_path(
 
 PARALLEL_REFUSAL = (
     "{0} starts each child from a commit, and this repository has none. Commit first"
-    ' (`git add -A && git commit -m "initial commit"`), or run without {0}.'
+    ' (`git add -- FILE... && git commit -m "initial commit"`), or run without {0}.'
 )
 
 

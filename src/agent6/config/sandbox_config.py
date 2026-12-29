@@ -360,8 +360,8 @@ class SandboxConfig(pydantic.BaseModel):
             "Paths the file tools refuse at every `sandbox.isolation`; for commands, `full` masks "
             "them and refuses a start where a command could move one, or change a link in its "
             "name, `partial` and `container` refuse a start that would expose one, and `none` "
-            "leaves them unrestricted; an entry inside the repository also stays out of every "
-            "tree agent6 commits or compares; each must be an absolute path with no `..` segment, "
+            "leaves them unrestricted; agent6 skips these paths when staging changes but keeps "
+            "files the parent commit tracks; each must be an absolute path with no `..` segment, "
             "or config load refuses"
         ),
     )

@@ -522,7 +522,7 @@ def git_repo_refusal(
         return None
     by_hand = (
         "run `agent6 init` (it offers to set up git for you), or\n"
-        f'       `git init && git add -A && git commit -m "{FIRST_COMMIT_SUBJECT}"`.'
+        f'       `git init && git add -- FILE... && git commit -m "{FIRST_COMMIT_SUBJECT}"`.'
     )
     # The filesystem's answer: a `.git` on the path counts where git reads no work tree from it.
     found = paths.checkout_root(cwd) / ".git"
@@ -638,8 +638,8 @@ def create_git_repo(
             reporter.error(
                 f"created a git repository in {cwd}, but not its first commit: {exc}\n"
                 "  Fix: commit there yourself"
-                f' (`git add -A && git commit -m "{FIRST_COMMIT_SUBJECT}"`), then start again.'
-                " Where git refuses that too, its error names what to change first."
+                f' (`git add -- FILE... && git commit -m "{FIRST_COMMIT_SUBJECT}"`), then'
+                " start again. Where git refuses that too, its error names what to change first."
             )
             raise SessionRefusedError(2) from exc
         reporter.warn(f"git made the first commit in {cwd} and then reported: {exc}")

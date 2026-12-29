@@ -529,7 +529,7 @@ def no_commit_refusal(asked: str) -> str:
     """
     return (
         f"{asked} starts each child from a commit, and this repository has none. Commit first"
-        f' (`git add -A && git commit -m "initial commit"`), or run without {asked}.'
+        f' (`git add -- FILE... && git commit -m "initial commit"`), or run without {asked}.'
     )
 
 

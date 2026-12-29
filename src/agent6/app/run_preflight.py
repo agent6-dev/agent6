@@ -194,7 +194,7 @@ def start_base(
     if worktree and not base_sha:
         reporter.refuse(
             "--worktree starts from HEAD's commit, and this repository has none. Commit first"
-            ' (`git add -A && git commit -m "initial commit"`), or run without --worktree.'
+            ' (`git add -- FILE... && git commit -m "initial commit"`), or run without --worktree.'
         )
         raise preflight.SessionRefusedError(2)
     if opening and not base_sha:

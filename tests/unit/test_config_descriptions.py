@@ -5,7 +5,14 @@ import pathlib
 import pydantic
 import pytest
 
-from agent6.config import git_config, harness_config, model, model_roles, provider_config
+from agent6.config import (
+    git_config,
+    harness_config,
+    model,
+    model_roles,
+    provider_config,
+    sandbox_config,
+)
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -65,6 +72,11 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
             ("unset: `GIT_COMMITTER_NAME`, then the repository's `user.name`",),
         ),
         (
+            sandbox_config.SandboxConfig,
+            "hide_paths",
+            ("skips these paths when staging changes", "keeps files the parent commit tracks"),
+        ),
+        (
             model_roles.ModelsConfig,
             "worker",
             (
@@ -100,6 +112,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
         "deployment-url",
         "commit-history",
         "git-name",
+        "hidden-tracked-files",
         "worker-consumers",
         "reviewer-consumers",
         "planner-resumes",

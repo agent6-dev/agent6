@@ -646,7 +646,8 @@ def test_a_repository_with_no_commit_refuses(
 
     assert cli_entry.cli_main(["run", "--worktree", "--session-id", "wt-UNBN01", "task"]) == 2
     err = capsys.readouterr().err
-    assert "REFUSING: --worktree starts from HEAD's commit" in err and "git commit" in err
+    assert "REFUSING: --worktree starts from HEAD's commit" in err
+    assert 'git add -- FILE... && git commit -m "initial commit"' in err
     assert _nothing_was_created(unborn, "wt-UNBN01")
 
 

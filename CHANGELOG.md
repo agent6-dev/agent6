@@ -277,6 +277,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - `/review` records the panel's findings as a first message or a steer, even with `review.when = "never"`.
 - `agent6 sessions diff`, `sessions compare`, `sessions merge` and `run --from` work with sessions that started before the repository's first commit.
 - After a merge, the `agent6` squash title and summary describe only the work since that merge.
+- First-commit instructions use `git add -- FILE...` instead of `git add -A`, which can stage files in `sandbox.hide_paths`.
 - If `agent6 run --worktree` cannot copy commits back, agent6 reports the failure, skips `git.auto_merge` and keeps the commits for resume.
 - `agent6 sessions list` still lists sessions if git cannot run in the jail and says why it omitted the unmerged marks.
 - A git process that keeps writing past its output limit no longer grows agent6's memory without bound.
