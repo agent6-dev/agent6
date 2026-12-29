@@ -13,6 +13,7 @@ import signal
 from typing import Any
 
 import pytest
+from textual import worker
 
 from agent6.models import choices
 from agent6.sessions import process
@@ -32,10 +33,12 @@ async def _send(app: tui_app.Agent6TUI, pilot: Any, text: str) -> composer.Steer
     bar.focus()
     bar.load_text(text)
     await pilot.press("enter")
-    if app.continue_as:
-        await waits.wait_for(pilot, lambda: app.return_value is not None, "the view to close")
-    else:
+    try:
         await app.workers.wait_for_complete()
+    except worker.WorkerCancelled:
+        # Exiting for a fork cancels the worker that handed the message to the next view.
+        if app.return_value is None or app.return_value.open_next is None:
+            raise
     assert bar.text == ""
     return bar
 
@@ -90,6 +93,7 @@ def test_a_message_whose_forks_start_was_cancelled_comes_back_in_the_forks_view(
             await waits.wait_for(pilot, lambda: bool(app.state.undone_to), "the undo")
             app.resume_picks = picks
             await _send(app, pilot, "go on with it")
+            await waits.wait_for(pilot, lambda: app.return_value is not None, "the view to close")
         assert app.return_value is not None
         return app.return_value
 
