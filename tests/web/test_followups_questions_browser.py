@@ -224,12 +224,16 @@ def test_a_refused_draft_save_shows_the_reason(
         live=True,
     )
     page, _errors = open_page(port)
+    # Keep the stream from closing the field or supplying the same reason as the refusal.
+    page.route("**/refused-AAA111/events", lambda route: None)
     page.goto(f"http://127.0.0.1:{port}/#/session/refused-AAA111")
     box = page.locator(".prompt-box")
     why = box.get_by_role("textbox", name="Why?")
     expect(why).to_be_visible()
     assert ipc_questions.write_question_answers(session, "question-1", ["from the terminal"])
-    why.fill("late")
-    why.blur()
+    with page.expect_response("**/refused-AAA111/draft") as save:
+        why.fill("late")
+        why.blur()
+    assert save.value.status == 422
     expect(box.get_by_role("status")).to_have_text(ipc.ANSWERED_ELSEWHERE)
     assert not (session / "questions" / "question-1.draft").exists()
