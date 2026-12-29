@@ -15,6 +15,26 @@ import pytest
 from agent6 import paths
 
 
+def test_a_nul_in_a_git_file_names_no_git_dir(tmp_path: pathlib.Path) -> None:
+    """It ended every agent6 command there with `unexpected ValueError: embedded null byte`."""
+    ws = tmp_path.resolve()
+    (ws / ".git").write_bytes(b"gitdir: src\0x\n")
+    assert paths.linked_worktree_git_dir(ws) is None
+    assert paths.project_root(ws) == ws
+
+
+@pytest.mark.parametrize("fifo", [".git", "entry/commondir"])
+def test_a_fifo_in_the_place_of_a_git_file_is_never_read(tmp_path: pathlib.Path, fifo: str) -> None:
+    """A command can put one there, and a start that read it waited for a writer."""
+    ws = tmp_path.resolve()
+    (ws / "entry").mkdir()
+    (ws / "entry/HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    if fifo != ".git":
+        (ws / ".git").write_text("gitdir: entry\n", encoding="utf-8")
+    os.mkfifo(ws / fifo)
+    assert paths.linked_worktree_git_dir(ws) is None
+
+
 def test_a_linked_worktree_pointer_with_an_undecodable_commondir_reads_as_none(
     tmp_path: pathlib.Path,
 ) -> None:

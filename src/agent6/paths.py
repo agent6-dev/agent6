@@ -435,6 +435,30 @@ def session_clone_record(origin: pathlib.Path, clone: pathlib.Path) -> pathlib.P
     return state_base() / repo_id(origin.resolve()) / "worktrees" / repo_id(clone.resolve())
 
 
+def _named_by(file: pathlib.Path, prefix: str = "") -> pathlib.Path | None:
+    """Return the path that a `.git` or a `commondir` file holds, read as git reads it.
+
+    A relative path starts at the file's folder. Of what follows the path only line ends go: a
+    name can end in a space.
+
+    Args:
+        file: The file.
+        prefix: What git requires before the path.
+
+    Returns:
+        The path, not resolved; None for a file that is missing, is not UTF-8 or holds no path.
+    """
+    try:
+        # Not a FIFO: a command can put one there, and a read of it waits for a writer.
+        text = file.read_bytes().decode() if file.is_file() else ""
+    except (OSError, UnicodeDecodeError):
+        return None
+    named = text.removeprefix(prefix).rstrip("\r\n")
+    if not text.startswith(prefix) or not named or "\0" in named:
+        return None
+    return file.parent / named
+
+
 def linked_worktree_git_dir(root: pathlib.Path) -> pathlib.Path | None:
     """Return the repository git dir of a linked worktree, or None for any other checkout.
 
@@ -452,22 +476,9 @@ def linked_worktree_git_dir(root: pathlib.Path) -> pathlib.Path | None:
     held = git_exposure(root)
     if held is not None and held.git_dir is not None:
         return held.git_dir
-    pointer = root / ".git"
-    if not pointer.is_file():
-        return None
-    try:
-        text = pointer.read_text(encoding="utf-8", errors="replace").strip()
-        if not text.startswith("gitdir:"):
-            return None
-        admin = pathlib.Path(text[len("gitdir:") :].strip())
-        if not admin.is_absolute():
-            admin = root / admin
-        common = pathlib.Path((admin / "commondir").read_text(encoding="utf-8").strip())
-        if not common.is_absolute():
-            common = admin / common
-        return common.resolve()
-    except (OSError, UnicodeDecodeError):
-        return None
+    entry = _named_by(root / ".git", "gitdir: ")
+    common = _named_by(entry / "commondir") if entry is not None else None
+    return common.resolve() if common is not None else None
 
 
 def state_dir(repo_root: pathlib.Path, *, allow_pack: bool = False) -> pathlib.Path:
