@@ -282,8 +282,7 @@ def drive(page: Page, base: str, mode: str, t0: float, shot: Path | None = None)
     # Open the featured run (the first, newest).
     click(page, ".item", label="Open a run", settle=1100)
     page.wait_for_selector(".conv .ci")
-    if shot is not None:  # the curated web still for the README cover (make_cover.py):
-        # without the cursor and the toast.
+    if shot is not None:  # the web tour's poster (docs/web.md): without the cursor and the toast.
         page.wait_for_timeout(400)
         page.screenshot(path=str(shot), style=BARE_STYLE)
     toast(page, "A run: the conversation, task graph, tools, budget")

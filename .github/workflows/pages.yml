@@ -117,11 +117,6 @@ jobs:
         # for the README, which GitHub animates through its image proxy.
         run: bash docs/screenshots/hero.sh
 
-      - name: Compose the README cover image
-        # Splices the CLI / TUI / web stills into one cover (out/cover.png),
-        # which the README embeds from agent6.dev.
-        run: uv run python docs/screenshots/make_cover.py
-
       - name: Regenerate the architecture and format references
         # Built from the current source (the tach module graph, the AST callgraph and
         # the serializers' docstrings), so the published pages match the deployed commit.

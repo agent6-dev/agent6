@@ -46,7 +46,6 @@ Supporting files:
 - `web_demo.py`: drives the browser tours with Playwright and trims the loading screen from each recording; the task and parallel tours also write chapter tracks.
 - `parallel_repo.py`: sets up the temperature repo and replay config for the task tour; the parallel tour also gets the stats bundle and seeded sessions.
 - `llm_proxy.py`: serves recorded LLM responses or forwards live requests to OpenRouter while recording a cassette; with `AGENT6_PROXY_PER_CONVERSATION=1` each conversation replays the cassette from its start, so a run's children each get it.
-- `make_cover.py`: composes the README cover from TUI and web screenshots and a frame from the temperature demo.
 - `sync_theme.py`: copies the terminal palette into each tape's `Set Theme` line.
 
 Run a headless TUI snapshot with `uv run python docs/screenshots/tui_snapshot.py <session_dir> <out.(svg|png)> [screen]`.
@@ -120,7 +119,6 @@ Still images under `out/` (all built by Pages):
 - `07-receipt.png`: TUI review receipt from `generate.sh`.
 - `08-help.png`: TUI help from `generate.sh`.
 - `09-logs.png`: TUI log from `generate.sh`.
-- `cover.png`: 1600x900 README cover from `make_cover.py`.
 - `web-parallel.png`: the parallel tour's poster, the session of the child that got the message, with its task and its edit.
 - `web-shot.png`: web session screenshot from the desktop tour.
 - `web-task.png`: the task tour's first frame, with the task and the failing command.
@@ -157,5 +155,4 @@ The replayed runs' jail needs unprivileged user namespaces; on Ubuntu set
 ## In CI
 
 The [`pages`](../../.github/workflows/pages.yml) workflow builds the outputs listed above before `zensical build` on each published release or manual dispatch.
-It also runs `make_cover.py` to compose the README cover.
 The media ships inside the site artifact, not as release assets or committed files, so it never expires.
