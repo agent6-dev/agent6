@@ -19,7 +19,7 @@ Outside its control: the kernel, the agent6 binary, the provider endpoints.
 | Reads | stay in the workspace and granted paths, including system files, tools and skills | `partial` limits only file content, not metadata |
 | `/tmp` | private to the run under `full` | shared with the host under `partial` |
 | `HOME` | private to the run under `full` by default | `partial` or `sandbox.home = "cache"` gives commands a persistent home per repository: the next jailed run there can execute files left by the last one |
-| agent6's own git | never pushes, force-pushes, rewrites history or runs `reset --hard` | model commands need egress to push and get `.git` protection from `protect_git` only under `full` |
+| agent6's own git | never pushes, force-pushes, rewrites history or runs `reset --hard` | a model's command pushes where it has egress; `protect_git` protects `.git` only under `full` |
 | Persistence | [cleanup](#sandbox) stops the processes a command leaves, or reports failure | files can persist in write grants, including executables in cached `HOME` and setuid files created with [`openat2`](#the-launchers-rules) |
 | Egress | a jailed command's is bounded under `full` unless `sandbox.network = "host"` | the agent process's own is unbounded ([Network](#network)) |
 
