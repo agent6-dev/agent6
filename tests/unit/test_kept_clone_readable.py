@@ -50,8 +50,11 @@ def test_a_tasks_note_names_the_kept_clone_only_where_the_parents_commands_read_
     child = child_records.ReturnedChild("root-p1-l1", end, unmerged)
     readable = parallel_merge.child_note(child, "", lambda _folder: True)
     hidden = parallel_merge.child_note(child, "", lambda _folder: False)
-    assert readable.endswith(f"; kept clone: {clone}")
-    assert hidden == readable.removesuffix(f"; kept clone: {clone}") and "not merged" in hidden
+    assert readable.endswith(f"; clone kept at child exit: {clone}")
+    assert (
+        hidden == readable.removesuffix(f"; clone kept at child exit: {clone}")
+        and "not merged" in hidden
+    )
 
 
 @pytest.fixture
@@ -196,5 +199,5 @@ def test_the_notice_agrees_with_what_the_parents_own_command_reads(
     told = [cli._text(m) for m in messages if _STOPPED in cli._text(m)]
     assert told
     for text in told:
-        assert ("kept clone: " in text) is inside, text
+        assert ("clone kept at child exit: " in text) is inside, text
         assert "cannot read that path" not in text

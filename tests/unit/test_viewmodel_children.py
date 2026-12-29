@@ -525,7 +525,7 @@ _PLACE = " · ref in its parent's worktree "
         (
             child_records.ChildEnd("stopped", stopped_by="parent", kept_clone="/clone"),
             child_records.ChildMerge("retained"),
-            "stopped on request · not merged; retained; kept clone: /clone",
+            "stopped on request · not merged; retained; clone kept at child exit: /clone",
             True,
         ),
         (
@@ -628,7 +628,7 @@ def test_a_reviewer_names_no_ref_in_the_parents_worktree(
             child_records.ChildEnd("stopped", stopped_by="parent", kept_clone="/clone"),
             child_records.ChildMerge("retained"),
             "",
-            "stopped on request · merged into main; kept clone: /clone",
+            "stopped on request · merged into main; clone kept at child exit: /clone",
             "",
         ),
         (
@@ -700,7 +700,8 @@ def test_a_stopped_child_names_its_clone_before_the_group_settles(tmp_path: path
     child_dispatch.write_record(parent, record.advanced("running"), now=1)
     stopped, _ = wire.manifest_header(parent)["children"]
     assert (
-        stopped["status_label"] == "stopped · not merged; no commit imported; kept clone: /checkout"
+        stopped["status_label"]
+        == "stopped · not merged; no commit imported; clone kept at child exit: /checkout"
     )
 
 

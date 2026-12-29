@@ -43,11 +43,13 @@ STOP_WORDS: dict[str, str] = {
 
 def kept_clone_words(kept_clone: str) -> str:
     """Return what names a child's kept clone after its work, or "" when none was kept."""
-    return f"; kept clone: {terminal.printable_name(kept_clone)}" if kept_clone else ""
+    return (
+        f"; clone kept at child exit: {terminal.printable_name(kept_clone)}" if kept_clone else ""
+    )
 
 
 def error_with_clone(error: str, kept_clone: str) -> str:
-    """Return a failed import's error followed by the clone that still holds the child's work.
+    """Return a failed import's error followed by the clone recorded at child exit.
 
     Args:
         error: The error, which names no path of the clone.

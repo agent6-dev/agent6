@@ -858,11 +858,11 @@ def test_stopped_child_names_its_kept_clone(
     assert (clone / "pending").read_text() == "pending"
     assert len(notices) >= 2
     if committed:
-        assert f"imported ref: {ref}; kept clone: {clone}" in notices[0]
+        assert f"imported ref: {ref}; clone kept at child exit: {clone}" in notices[0]
     for text in (transcript, "\n".join(listed.lines(depth=1)), line.line(), *notices):
         assert child_records.STOP_WORDS[cause] in text and "not merged" in text
         assert (ref if committed else "no commit imported") in text
-        assert f"kept clone: {clone}" in text
+        assert f"clone kept at child exit: {clone}" in text
 
 
 @pytest.mark.parametrize("readable", [False, True])
@@ -895,7 +895,7 @@ def test_the_parents_model_is_told_the_kept_clone_only_where_its_commands_read_i
     (listed,) = sessions_children.read_children(parent)
     (line,) = child_work.roster(dispatcher)
     (record,) = _records(parent)
-    named = f"kept clone: {clone}"
+    named = f"clone kept at child exit: {clone}"
     # The child's end, the dispatch's result, and the children this run can continue.
     notices = [block["text"] for msg in conversation.to_wire() for block in msg["content"]]
     assert len(notices) == 3
@@ -999,7 +999,7 @@ def test_interrupted_launch_reports_the_reason_and_what_remains(
     )
     cfg = child_env.config()
     clone = worktrees.place(cfg, repo, group) / "child-1"
-    kept = [f"kept clone: {clone}"]
+    kept = [f"clone kept at child exit: {clone}"]
     if stage == "clone":
         clone.mkdir(parents=True)
     else:

@@ -495,12 +495,12 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     assert (res.end.status, res.end.stopped_by) == ("stopped", "")
     assert parallel_merge.end_notice(res).splitlines()[0] == (
         "[parallel] child done stopped, not merged; no commit imported;"
-        f" kept clone: {tmp_path};"
+        f" clone kept at child exit: {tmp_path};"
         " last known input: unknown; last ran: unknown."
     )
     returned = child_records.ReturnedChild("done", res.end, child_records.ChildMerge("no_changes"))
     assert parallel_merge.summary_text(_dispatch(), [returned]).splitlines()[1:] == [
-        f"  - done: stopped, not merged; no commit imported; kept clone: {tmp_path};"
+        f"  - done: stopped, not merged; no commit imported; clone kept at child exit: {tmp_path};"
         " last known input: unknown; last ran: unknown.",
         "Every child stopped: nothing merged.",
     ]

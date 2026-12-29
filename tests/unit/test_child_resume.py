@@ -309,13 +309,15 @@ def test_a_child_that_rewrites_its_saved_commit_is_told_where_both_commits_are(
     # No text of the parent's model names the clone, and `agent6 sessions show` still does.
     assert str(tmp_path / "clones") not in told
     (row,) = sessions_children.read_children(parent)
-    assert f"kept clone: {clone}" in "\n".join(row.lines(depth=1))
+    assert f"clone kept at child exit: {clone}" in "\n".join(row.lines(depth=1))
     returned = [
         event
         for line in (parent / "logs.jsonl").read_text().splitlines()
         if (event := json.loads(line))["type"] == "parallel.returned"
     ]
-    assert f"kept clone: {clone}" in transcript_text.parallel_returned_body(returned[-1])
+    assert f"clone kept at child exit: {clone}" in transcript_text.parallel_returned_body(
+        returned[-1]
+    )
 
 
 @pytest.mark.parametrize("continued", [False, True], ids=["start", "resume"])

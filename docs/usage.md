@@ -232,7 +232,7 @@ A `run --parallel` parent waits without a worker call unless you steer it.
 | Any attempt passed verification | Only a passing first-ranked attempt wins. |
 | None passed | The first wins unless a gate failed or an attempt with [`verify`](config.md#modelsrole) set to `finish` or `turn` ended unverified. |
 | Other children | Keep their branches. |
-| `kept clone: <path>` | Checkout with uncommitted edits, even without an imported commit. |
+| `clone kept at child exit: <path>` | Held any uncommitted edits, even without an imported commit. |
 | `3 files uncommitted, kept in its end tree (<ref>)` | Read a file no child commit holds with `git show <ref>:<file>`. |
 
 After a merge and no steer, the parent ends with [`children_ranked`](cli.md#exit-codes-and-end-reasons).

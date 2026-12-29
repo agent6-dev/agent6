@@ -121,7 +121,8 @@ def test_a_failed_child_says_it_at_every_place() -> None:
 def test_a_stopped_child_says_it_after_its_kept_clone() -> None:
     end = _end("stopped", stopped_by="parent", commits=2, kept_clone="/clones/child-1")
     words = (
-        f"stopped on request, not merged; {REF} holds 2 commits; kept clone: /clones/child-1;"
+        f"stopped on request, not merged; {REF} holds 2 commits;"
+        " clone kept at child exit: /clones/child-1;"
         f" {KEPT}; last known input: unknown; last ran: unknown"
     )
     assert _notice(end) == f"[parallel] child {SID} {words}."
@@ -339,7 +340,7 @@ def test_a_parents_model_reads_what_its_real_child_left_uncommitted(
         "max turns": f"child {sid} ended without a result (stopped · max turns);"
         f" {ref} holds 0 commits. {clause}.",
         "stopped": f"child {sid} stopped on request, not merged; {ref} holds 0 commits;"
-        f" kept clone: {end.kept_clone}; {clause}; last known input: ",
+        f" clone kept at child exit: {end.kept_clone}; {clause}; last known input: ",
     }[ending]
     assert how in read
     group = next(m for m in parent[-1]["messages"] if "complete (1 child)" in cli._text(m))
