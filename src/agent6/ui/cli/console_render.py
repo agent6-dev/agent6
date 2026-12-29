@@ -126,6 +126,9 @@ class ConsoleView:
     def __call__(self, event: dict[str, Any]) -> None:
         """Feed live events except clears, which the loop prints with per-kind counts.
 
+        Args:
+            event: A live event of the run.
+
         Raises:
             OSError: The stream took no text; `check_stream` raises it again in the loop.
         """
