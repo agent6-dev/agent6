@@ -158,7 +158,6 @@ Takeaways, with the small-N / high-variance caveat firmly attached:
 - The four OpenRouter runs with a $5 setting spent $0.21–$1.04 each.
 - A worker can call `finish_session` before it reaches the budget.
 - With the 5:1 input:output token split, Kimi reached the output limit at about $1.
-  The 10.3× rerun used `AGENT6_PERF_MAX_IN=1500000` and `AGENT6_PERF_MAX_OUT=1150000`.
 
 Do not cite any single number here as a headline. Re-run the harness
 to measure for your own model/budget combination.
