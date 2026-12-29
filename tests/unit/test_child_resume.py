@@ -176,7 +176,7 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
     )
     assert "its kept clone" in json.dumps(parents[4]["messages"])
     stopped = json.dumps(parents[3]["messages"])
-    assert "input of its last request: 1 tokens; last ran" in stopped
+    assert "last known input: 1 tokens; last ran" in stopped
     assert "last ran: unknown" not in stopped
     if control == "model" and committed:
         # `CHILD_HEAD_RULE` holds for a stopped child: its clone was on a detached HEAD.
