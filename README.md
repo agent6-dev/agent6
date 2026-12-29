@@ -136,7 +136,7 @@ On Ubuntu, `full` under Docker also needs the host to allow the jail launcher to
 [budgets]: https://agent6.dev/config/#budget
 [cli-demo]: https://agent6.dev/screenshots/out/hero-cli.gif "A run fixes a failing test and reads its score, the count of passing tests"
 [configuration]: https://agent6.dev/config/
-[features]: https://agent6.dev/#features
+[features]: https://agent6.dev/
 [installation]: https://agent6.dev/installation/
 [mcp]: https://agent6.dev/mcp/
 [oauth]: https://agent6.dev/config/#configured-oauth
