@@ -108,6 +108,27 @@ def test_a_fetch_moves_only_the_remotes_tracking_refs(
     assert git_fetch.fetch_remote(work, "origin") == "origin is up to date"
 
 
+def test_a_fetch_brings_no_commit_the_checkout_has(
+    pair: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fetch that tells the remote no tip of the checkout brings its whole history each time.
+
+    git reads the tips with a shell command that names a file in the state base, here under a
+    folder whose name a shell splits.
+    """
+    upstream, work = pair
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "the state's home"))
+    held = _git(work, "rev-parse", "main")
+    tip = _commit(upstream, "b.txt")
+
+    git_fetch.fetch_remote(work, "origin")
+
+    (index,) = (work / ".git" / "objects" / "pack").glob("*.idx")
+    brought = _git(work, "verify-pack", "--verbose", str(index))
+    assert tip in brought
+    assert held not in brought, "the fetch brought a commit the checkout had"
+
+
 @pytest.mark.parametrize("suffix", ["topic\u2028notes", os.fsdecode(b"topic-\xff")])
 def test_a_fetch_preserves_a_ref_name_byte_for_byte(
     pair: tuple[pathlib.Path, pathlib.Path], suffix: str

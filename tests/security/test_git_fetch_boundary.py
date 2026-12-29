@@ -265,15 +265,6 @@ def test_a_recorded_receiver_whose_commondir_names_another_repository_writes_not
     assert import_boundary._git(other, "rev-parse", "fetched") == tip
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "the Git page's Fetch lends a recorded checkout's object store to git on the host, which"
-        " lists the refs of each repository an alternate planted there names and sends their"
-        " tips to the remote"
-    ),
-)
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_the_git_page_sends_no_tip_of_a_repository_a_recorded_receiver_s_alternate_names(
     tmp_path: pathlib.Path,
@@ -286,24 +277,25 @@ def test_the_git_page_sends_no_tip_of_a_repository_a_recorded_receiver_s_alterna
     Its scratch repository borrows the checkout's object store, where a command planted an
     alternate that names another repository. git on the host listed that repository's refs
     (`git for-each-ref`) and sent their tips to the remote as `have` lines. The remote is the
-    URL the checkout's `.git/config` names, which the same command can write.
+    URL the checkout's `.git/config` names, which the same command can write. A branch of the
+    checkout is a link to a ref there: a listing of the checkout's own refs on the host follows it.
     """
     remote = _source(tmp_path / "remote")
     other, _theirs = _other(elsewhere)
     tip = import_boundary._git(other, "rev-parse", _BRANCH)
     into = import_boundary._repo(tmp_path / "into", "into.txt", "the checkout\n")
+    own = import_boundary._git(into, "rev-parse", "main")
+    import_boundary._git(into, "branch", _BRANCH)
     import_boundary._git(into, "remote", "add", "origin", str(remote))
-    alternates = into / ".git" / "objects" / "info" / "alternates"
-    alternates.write_text(f"{other / '.git' / 'objects'}\n", encoding="utf-8")
+    import_boundary._rig("symlinked-ref", into, other)
     clone_boundary._recorded(into, isolation)
     trace = tmp_path / "packets.txt"
     monkeypatch.setenv("GIT_TRACE_PACKET", str(trace))
 
     git_fetch.fetch_remote(into, "origin")
 
-    sent = trace.read_text(encoding="utf-8") if trace.exists() else ""
-    if f"fetch> want {import_boundary._git(remote, 'rev-parse', 'main')}" not in sent:
-        raise RuntimeError("git traced no want line: the test pins nothing")
+    sent = trace.read_text(encoding="utf-8")
+    assert f"fetch> have {own}" in sent, "the remote learned no tip of the checkout's own"
     assert f"fetch> have {tip}" not in sent, "the remote learned another repository's tip"
 
 

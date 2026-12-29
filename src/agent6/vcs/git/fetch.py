@@ -6,8 +6,10 @@ A fetch runs on the host over a `.git/config` a jailed command can write below `
 `sandbox.isolation`. Its transport step therefore runs in a scratch repository made for it
 in agent6's state base, which no jail reaches. There git reads the operator's global and
 system config alone: no key of the project's `.git/config` names a transport command, a
-proxy, a credential helper or a URL rewrite. The project lends its objects (an alternate, so
-only new history travels). The new pack is then copied in, and the caller writes the refs.
+proxy, a credential helper or a URL rewrite. The project lends its objects (an alternate) and
+the tips of its own refs, so only new history travels. Left to itself, git sends the remote the
+tips of every repository an alternate names, and a command can plant an alternate. The new pack
+is then copied in, and the caller writes the refs.
 A local repository whose `.git` a jailed command can write sends from a jail (`upload_pack`):
 an import's clone from its commands' jail, any other recorded repository from its git jail.
 """
@@ -19,6 +21,7 @@ import dataclasses
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import tempfile
 
@@ -420,6 +423,8 @@ def _fetch_in_scratch(
         "--git-common-dir",
         "--show-object-format",
     ).stdout.splitlines()
+    # Listed where the repository's git runs: on the host, a ref that is a link leads anywhere.
+    own_tips = git_command.run(path, "for-each-ref", "--format=%(objectname)").stdout
     try:
         base = paths.state_base() / "fetch"
         paths.mkdir_for_real_user(base)
@@ -438,6 +443,8 @@ def _fetch_in_scratch(
             str(scratch),
         )
         (scratch / "objects" / "info" / "alternates").write_text(f"{objects}\n", encoding="utf-8")
+        tips = scratch / "tips"
+        tips.write_text(own_tips, encoding="utf-8")
         # A shallow clone's boundary: without it git walks into history the clone lacks.
         _copy_shallow(path, pathlib.Path(common, "shallow"), scratch / "shallow", hashes)
         rewritten = _fetched_url(scratch, url, env, source)
@@ -465,6 +472,9 @@ def _fetch_in_scratch(
                 "fetch.unpackLimit=1",
                 "-c",
                 "fetch.fsckObjects=true",
+                # git runs this for each alternate and appends its repository's path; `:` takes it.
+                "-c",
+                f"core.alternateRefsCommand=cat {shlex.quote(str(tips))}; :",
                 "fetch",
                 "--quiet",
                 "--no-tags",

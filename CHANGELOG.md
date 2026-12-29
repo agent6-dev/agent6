@@ -372,6 +372,8 @@ A renamed or removed config key stops the config from loading with a message tha
 - When agent6 has recorded that commands could write a repository's `.git`, local clones and fetches use the source's git jail where it applies.
   `git.backend = "gitoxide"` refuses a clone, fetch or linked worktree that needs that jail.
 - agent6 refuses a local fetch when git turns the source into a relative path.
+- In 0.0.47 and earlier, a jailed command with write access to `.git` could make the Git page's **Fetch** send commit ids of another repository on the machine to the remote.
+  Fetch now sends only the commit ids that the project's own refs lead to.
 
 ## [0.0.47] - 2026-12-08
 
