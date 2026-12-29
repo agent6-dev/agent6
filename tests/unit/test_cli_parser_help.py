@@ -349,7 +349,7 @@ def test_plan_task_help_does_not_promise_omission() -> None:
     plan = _find(cli_parser.build_parser(), "plan")
     plan_run = _find(plan, "run")
     help_text = _positional(plan_run, "task").help or ""
-    assert help_text == "Task to plan, usually in quotes. Required."
+    assert help_text == "Task to plan, usually in quotes."
     assert "agent6 run --from ID" in (plan.description or "")
 
 

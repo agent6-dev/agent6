@@ -38,7 +38,7 @@ def _add_plan_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         "task",
         nargs="?",
         default="",
-        help="Task to plan, usually in quotes. Required.",
+        help="Task to plan, usually in quotes.",
     )
     plan_run.add_argument(
         "--session-id", default="", help="Use this id for the new session. Default: generate one."
