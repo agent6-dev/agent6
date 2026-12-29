@@ -319,21 +319,33 @@ def _writing(isolation: str, grant: pathlib.Path, **sandbox: Any) -> config_mode
 
 @pytest.mark.parametrize("protect", ["auto", "off", "on"])
 @pytest.mark.parametrize("at", [".git", ".git/objects"])
-@pytest.mark.parametrize("folder", [".", "src"])
 def test_new_refuses_a_write_grant_in_the_git_dir_of_a_linked_worktree(
     tmp_path: pathlib.Path,
     host: dict[str, Any],
     capsys: pytest.CaptureFixture[str],
     protect: str,
     at: str,
-    folder: str,
 ) -> None:
     """`agent6 run` refused the grant, and `exec --new` built a jail with it."""
     repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
     cfg = _writing("full", repo / at, protect_git=protect)
-    assert exec_cmds.exec_new(cfg, checkout / folder, ("true",)) == 2
+    assert exec_cmds.exec_new(cfg, checkout, ("true",)) == 2
     said = linked_worktree_env.refused(repo / at, repo / ".git")
     assert capsys.readouterr().err == f"REFUSING: {said}\n"
+    assert "policy" not in host
+
+
+def test_new_refuses_a_folder_below_the_top_of_its_checkout(
+    tmp_path: pathlib.Path, host: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`exec --new` starts at the top of a checkout, as a run does."""
+    _repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    cfg = config_model.Config.model_validate({"sandbox": {"isolation": "full"}})
+    assert exec_cmds.exec_new(cfg, checkout / "src", ("true",)) == 2
+    assert capsys.readouterr().err == (
+        "REFUSING: agent6 starts at the repository's top level, and this is a subdirectory of"
+        f" {checkout}. Run it from there.\n"
+    )
     assert "policy" not in host
 
 
