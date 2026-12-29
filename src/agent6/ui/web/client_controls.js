@@ -49,6 +49,24 @@ function disableButton(button, disabled, field) {
   if (disabled && button === document.activeElement) field?.focus({ preventScroll: true });
   button.disabled = disabled;
 }
+// Say each reason once, after the names of the buttons it closes: `refused` picks those, and their title is the reason.
+let refusalLines = 0;
+function paintRefusals(host, buttons, refused) {
+  const groups = new Map();
+  for (const button of buttons) {
+    button.removeAttribute('aria-describedby');
+    if (!refused(button)) continue;
+    if (!groups.has(button.title)) groups.set(button.title, []);
+    groups.get(button.title).push(button);
+  }
+  host.replaceChildren();
+  for (const [reason, group] of groups) {
+    const names = new Set(group.map(b => b.textContent.replace(/…$/, '')));
+    const line = host.appendChild(el('div', null, [...names].join(', ') + ': ' + reason));
+    line.id = 'refusal-' + ++refusalLines;
+    for (const button of group) button.setAttribute('aria-describedby', line.id);
+  }
+}
 // Close a box that stays, with the reason in its status line; an empty reason opens it again.
 function closeBox(box, why) {
   const fields = [...box.querySelectorAll('input,textarea')];

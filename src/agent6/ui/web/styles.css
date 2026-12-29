@@ -243,6 +243,9 @@ button.fold::before { margin-top: calc((1lh - 0.3125rem) / 2); }
 .composer .row:not(.pickers) > button { align-self: flex-end; }
 /* A hint: a line of help under a composer or the compare's pickers. */
 .hint { font-size: var(--fs-s); color: var(--muted); margin-top: 0.25rem; }
+/* Why buttons of a bar are disabled (paintRefusals): a line of its own under them. */
+.refusals { flex-basis: 100%; font-size: var(--fs-m); overflow-wrap: anywhere; }
+.refusals:empty { display: none; }
 /* Why a dimmed verb in a composer is refused, in the hint's type, on every screen. */
 .composer .refusal { margin-top: 0.25rem; font-size: var(--fs-s); color: var(--muted); overflow-wrap: anywhere; }
 /* A machine's end runs to any length and its Path card holds it whole: the dock shows two lines. */

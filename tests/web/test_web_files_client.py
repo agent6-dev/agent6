@@ -61,6 +61,10 @@ class Element {
     return {width: this.cls.has('git-diff') ? diffWidth : this.cls.has('files-body') ? 1000 : 360};
   }
   click() { return this.onclick({button: 0, shiftKey: false, preventDefault() {}}); }
+  closest(selector) {
+    for (let n = this; n; n = n.parent) if (n.cls.has(selector.slice(1))) return n;
+    return null;
+  }
   scrollIntoView() { this.scrolled = true; }
   checkVisibility() { return false; }
   querySelectorAll(selector) {
@@ -80,6 +84,7 @@ const document = {
   createElementNS: (_, tag) => el(tag),
   querySelectorAll: s => view.querySelectorAll(s),
   querySelector: s => view.querySelector(s),
+  addEventListener() {}, removeEventListener() {},
 };
 const location = {hash: '#/'};
 const history = {
@@ -87,7 +92,7 @@ const history = {
   replaceState: (_, title, hash) => location.hash = hash,
 };
 const window = {isSecureContext: true, addEventListener() {}, removeEventListener() {},
-  matchMedia: () => ({matches:false})};
+  matchMedia: () => ({matches:false, addEventListener() {}, removeEventListener() {}})};
 const getComputedStyle = () => ({fontSize: '16px'});
 const phoneLayout = window.matchMedia(); // the page's narrow-screen query, a wide screen here
 const MutationObserver = class { observe() {} disconnect() {} };
@@ -95,6 +100,8 @@ const ResizeObserver = class { observe() {} };
 let activeTab = '';
 const setTab = tab => activeTab = tab;
 const closeLive = () => {};
+let live = null;
+const HUB_POLL_MS = 4000, setInterval = () => 0; // a page's poll would keep the script alive
 const saved = new Map();
 const recall = (key, fallback) => saved.get(key) ?? fallback;
 const remember = (key, value) => saved.set(key, value);
@@ -263,6 +270,7 @@ const commit = {sha, short: sha.slice(0,7), subject: 'linked commit', parents: [
 getJSON = async url => {
   if (url === '/api/git/refs') return {head: {sha}, refs: [], remotes: []};
   if (url === '/api/git/worktree') return {files: []};
+  if (url === '/api/git/refusal') return {refusal: ''};
   if (url.startsWith('/api/git/graph')) return {commits: [commit], tips:[sha], has_more:false};
   if (url === '/api/git/commit/' + sha) return commit;
   if (url.startsWith('/api/git/compare')) return {
@@ -303,6 +311,7 @@ const commit = {sha, short:sha.slice(0,7), subject:'root', parents:[], refs:[], 
 getJSON = async url => {
   if (url === '/api/git/refs') return {head:{sha},refs:[],remotes:[]};
   if (url === '/api/git/worktree') return {files:[]};
+  if (url === '/api/git/refusal') return {refusal: ''};
   if (url.startsWith('/api/git/graph')) return {commits:[],tips:[],has_more:false};
   if (url === '/api/git/commit/' + sha) return commit;
   if (url.startsWith('/api/git/diff')) return {base,head:sha,patch:'@@ -0,0 +1 @@\\n+text\\n'};
@@ -330,6 +339,7 @@ let patch = '@@ -0,0 +1 @@\\n+text\\n';
 getJSON = async url => {
   if (url === '/api/git/refs') return {head:{sha:'v2'}, refs:[], remotes:[]};
   if (url === '/api/git/worktree') return {base:'v2', staged:0, ...list};
+  if (url === '/api/git/refusal') return {refusal: ''};
   if (url.startsWith('/api/git/graph')) return {commits:[], tips:[], has_more:false};
   if (url === '/api/git/commit/v2') return {sha:'v2', short:'v2', subject:'two', parents:[],
     refs:[], author:who, committer:who, base:'v1', ...list};
@@ -533,6 +543,7 @@ const file = {path:'b.txt', old_path:'', status:'M', additions:1, deletions:0};
 getJSON = async url => {
   if (url === '/api/git/refs') return {head:{sha:'v2'}, refs:[], remotes:[]};
   if (url === '/api/git/worktree') return {files:[]};
+  if (url === '/api/git/refusal') return {refusal: ''};
   if (url.startsWith('/api/git/graph')) return {commits:[], tips:[], has_more:false};
   if (url.startsWith('/api/git/compare')) return {base:end('v1'), head:end('v2'), files:[file],
     total:1, truncated:false};
@@ -567,6 +578,7 @@ const wt = {base:'tip', files:[file], staged:1, total:2, truncated:true};
 getJSON = async url => {
   if (url === '/api/git/refs') return {head:{sha:'tip'}, refs:[], remotes:[]};
   if (url === '/api/git/worktree') return wt;
+  if (url === '/api/git/refusal') return {refusal: ''};
   if (url.startsWith('/api/git/graph')) return {commits:[], tips:[], has_more:false};
   throw new Error(url);
 };
@@ -578,7 +590,7 @@ async function panel() {
 }
 let [message, commit] = await panel();
 assert.equal(message.placeholder, 'commit message for 1 file staged…');
-assert.equal(commit.title, undefined);
+assert.equal(commit.title, '');
 assert.equal(commit.disabled, true, 'no message yet');
 message.value = 'Add b'; message.oninput();
 assert.equal(commit.disabled, false, 'the button waits for more than a message');
@@ -1050,6 +1062,7 @@ getJSON = async url => {
     return new Promise(resolve => { releaseRefs = () => resolve(refs); });
   }
   if (url === '/api/git/worktree') return {files: []};
+  if (url === '/api/git/refusal') return {refusal: ''};
   if (url.startsWith('/api/git/graph')) return {commits: [commit], tips: [sha], has_more: false};
   if (url === '/api/git/commit/' + sha) return new Promise(resolve => pending.push({url, resolve}));
   if (url.startsWith('/api/git/tree')) return {rev: 'HEAD', files: [], truncated: false};

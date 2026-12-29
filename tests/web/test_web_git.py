@@ -1484,6 +1484,7 @@ def test_branches_are_created_and_switched_unless_a_session_is_live_here(
     assert _ok(port, "/api/git/refs")["head"]["branch"] == before["branch"]
     status, body = _post(port, "/api/git/switch", {"name": "nope"})
     assert status == 422 and "no branch" in body["error"]
+    assert _ok(port, "/api/git/refusal") == {"refusal": ""}
     # A live session in this checkout owns the tree: every write waits for it.
     live = paths.state_dir(path) / "sessions" / "runs" / "busy-run-AAAAAA"
     live.mkdir(parents=True)
@@ -1493,7 +1494,9 @@ def test_branches_are_created_and_switched_unless_a_session_is_live_here(
     )
     (live / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     status, body = _post(port, "/api/git/switch", {"name": "topic"})
-    assert status == 409 and "busy-run-AAAAAA is live in this checkout" in body["error"]
+    refusal = "session busy-run-AAAAAA is live in this checkout; wait for it or stop it first"
+    assert (status, body) == (409, {"ok": False, "error": refusal})
+    assert _ok(port, "/api/git/refusal") == {"refusal": refusal}  # the page says it beforehand
     (path / "b.txt").write_text("changed\n", encoding="utf-8")
     status, body = _post(port, "/api/git/stage", {"paths": ["b.txt"]})
     assert status == 409
@@ -1502,6 +1505,7 @@ def test_branches_are_created_and_switched_unless_a_session_is_live_here(
         json.dumps({"session_id": live.name, "mode": "run", "worktree": str(path / "wt")}),
         encoding="utf-8",
     )
+    assert _ok(port, "/api/git/refusal") == {"refusal": ""}
     status, body = _post(port, "/api/git/stage", {"paths": ["b.txt"]})
     assert (status, body) == (200, {"ok": True, "message": "staged 1 file"})
     status, body = _post(port, "/api/git/bogus", {})

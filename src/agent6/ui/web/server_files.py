@@ -214,6 +214,7 @@ def route_git(handler: server._Handler, sub: str) -> None:
             cwd, arg("rev"), arg("q"), regex=arg("regex") == "1"
         ),
         "refs": lambda: git_model.refs_payload(cwd),
+        "refusal": lambda: git_model.write_refusal_payload(cwd),
         "search": lambda: git_model.search_payload(cwd, arg("q"), regex=arg("regex") == "1"),
         "text": lambda: git_model.text_payload(
             cwd,

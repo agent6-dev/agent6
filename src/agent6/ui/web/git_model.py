@@ -507,24 +507,29 @@ def worktree_payload(repo: pathlib.Path) -> dict[str, Any]:
     }
 
 
-def _writable(repo: pathlib.Path) -> None:
-    """Refuse a write while a session is live in this checkout; its worker owns the tree.
+def write_refusal_payload(repo: pathlib.Path) -> dict[str, str]:
+    """Return why every write is refused: a session live in this checkout owns its tree.
+
+    It starts no git, since an open page polls it.
+
+    Attributes:
+        refusal: The reason, or empty while no session is live here.
 
     Args:
         repo: The repository.
 
-    Raises:
-        GitWriteRefusedError: A live session works in the checkout.
+    Returns:
+        `refusal`.
     """
     live = listing.live_sessions_in_checkout(paths.state_dir(repo))
-    if live:
-        raise GitWriteRefusedError(
-            f"session {', '.join(live)} is live in this checkout; wait for it or stop it first"
-        )
+    if not live:
+        return {"refusal": ""}
+    who = f"session {', '.join(live)} is live in this checkout"
+    return {"refusal": f"{who}; wait for it or stop it first"}
 
 
 def _git_write(repo: pathlib.Path, act: Callable[[], str]) -> str:
-    """Run one write under the live-session guard.
+    """Run one write, unless a live session refuses it.
 
     Args:
         repo: The repository.
@@ -534,10 +539,12 @@ def _git_write(repo: pathlib.Path, act: Callable[[], str]) -> str:
         The outcome.
 
     Raises:
+        GitWriteRefusedError: A live session works in the checkout.
         GitRequestError: Git refused the write; its words are the reason.
     """
     _repo(repo)
-    _writable(repo)
+    if refusal := write_refusal_payload(repo)["refusal"]:
+        raise GitWriteRefusedError(refusal)
     try:
         return act()
     except errors.GitError as exc:

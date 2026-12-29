@@ -253,6 +253,7 @@ getJSON = async url => {
   requests.push(url);
   if (url === '/api/git/refs') return {refs: [], head: {sha: 'hc'}, remotes: []};
   if (url === '/api/git/worktree') return {base: 'bc', files: []};
+  if (url === '/api/git/refusal') return {refusal: ''};
   if (url.startsWith('/api/git/graph')) return {commits: [], tips: [], has_more: false};
   if (url === '/api/reviews/panel') return reviewed;
   if (url.startsWith('/api/reviews/panel/diff')) return {

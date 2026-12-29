@@ -218,6 +218,7 @@ def _requests(sha: str, draft_sha: str) -> list[tuple[str, str, dict[str, Any] |
         "/api/git/graph",
         "/api/git/grep?rev=HEAD&q=one",
         "/api/git/refs",
+        "/api/git/refusal",
         "/api/git/search?q=turn",
         "/api/git/text?rev=HEAD&path=README.md",
         "/api/git/tree?rev=HEAD",

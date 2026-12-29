@@ -156,7 +156,7 @@ async function renderRun(id, opts, gen) {
     menu.append(turnBtn, backgroundBtn, compactBtn, clearBtn, planBtn, forkBtn, reviewBtn, mergeBtn, rmBtn);
     menu.addEventListener('click', e => { if (e.target.closest('button') && menu.matches(':popover-open')) menu.hidePopover(); });
     actions.append(more, menu);
-    cards._refusals = actions.appendChild(el('div', 'run-refusals muted'));
+    cards._refusals = actions.appendChild(el('div', 'refusals muted'));
     cards._stop_btn = stopBtn; cards._turn_btn = turnBtn; // paintRun shows these only while the run is live
     cards._rm_btn = rmBtn; // paintRun gates it the other way: the server refuses a live run
     cards._plan_btn = planBtn;
@@ -605,23 +605,8 @@ function paintDetails(cards, s, asOf) {
 // A closed More menu still offers its controls. Only hidden buttons are absent.
 function paintRunRefusals(cards) {
   const buttons = [cards._fork_btn, cards._review_btn, cards._merge_btn, cards._rm_btn];
-  const reasons = buttons.map(b => b.disabled && !b.hidden && !b.hasAttribute('aria-disabled') ? b.title : '');
-  if (!cardChanged(cards, 'refusals', reasons)) return;
-  const groups = new Map();
-  buttons.forEach((button, i) => {
-    button.removeAttribute('aria-describedby');
-    const reason = reasons[i];
-    if (!reason) return;
-    if (!groups.has(reason)) groups.set(reason, []);
-    groups.get(reason).push(button);
-  });
-  cards._refusals.replaceChildren();
-  for (const [reason, group] of groups) {
-    const names = group.map(b => b.textContent.replace(/…$/, ''));
-    const line = cards._refusals.appendChild(el('div', null, names.join(', ') + ': ' + reason));
-    line.id = 'run-refusal-' + cards._refusals.childElementCount;
-    for (const button of group) button.setAttribute('aria-describedby', line.id);
-  }
+  const refused = b => b.disabled && !b.hidden && !b.hasAttribute('aria-disabled');
+  if (cardChanged(cards, 'refusals', buttons.map(b => refused(b) && b.title))) paintRefusals(cards._refusals, buttons, refused);
 }
 
 function paintRun(cards, s) {

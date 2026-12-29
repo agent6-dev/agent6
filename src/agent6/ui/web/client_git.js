@@ -414,12 +414,15 @@ function gitPicker(name, initial, onPick, listHost, fixed) {
   return { root, get: () => value, set: (v) => { value = picked = v; input.value = v ? v.label : ''; } };
 }
 
+// The refs, the working tree, and why the server refuses writes to it now.
+const readGit = () => Promise.all([getJSON('/api/git/refs'), getJSON('/api/git/worktree'), getJSON('/api/git/refusal')]);
+
 async function renderGit(gen, link = [], query = new URLSearchParams()) {
-  const [refsData, wtData] = await Promise.all([getJSON('/api/git/refs'), getJSON('/api/git/worktree')]);
+  const [refsData, wtData, refusalData] = await readGit();
   if (gen !== undefined && gen !== routeGen) return; // superseded: don't paint
   view.innerHTML = '';
   const app = el('div', 'git-app'); view.appendChild(app);
-  let refs = refsData.refs, head = refsData.head, wt = wtData, remotes = refsData.remotes;
+  let refs = refsData.refs, head = refsData.head, wt = wtData, remotes = refsData.remotes, refusal = refusalData.refusal;
   const selectedRefs = () => refs.filter(r => gitState.groupOn[r.kind] && !gitState.refOff.has(r.full));
 
   // -- toolbar: the ref filter, the compare toggle, the refresh, the counts -----------
@@ -435,25 +438,29 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // A field and the buttons that act on it wrap as one group.
   const together = (...controls) => { const g = el('span', 'git-group'); for (const c of controls) g.appendChild(c); return g; };
 
+  // A button that writes to the checkout waits for what it acts on (`ready`), and closes with the server's
+  // reason while a session is live here. `field()` takes the focus that the button drops as it closes.
+  const writeButton = (button, title, field, ready = () => true) => {
+    button.dataset.write = '';
+    button.sync = () => { disableButton(button, !!refusal || !ready(), field()); button.title = refusal || title; };
+    button.sync();
+  };
+
   // -- your branch: switch to one, start one at HEAD, review one ----------------------
-  // Every write goes to /api/git/<verb>, refused while a session is live in this checkout.
   const branchRow = el('span', 'row git-branch');
   const branchSel = el('select', 'field'); branchSel.title = 'the branch to switch to or review; a remote-tracking ref is for review';
   const switchBtn = el('button', null, 'Switch');
-  switchBtn.title = 'check this branch out (git switch); refused while a session is live here or local changes would be lost';
   const reviewBtn = el('button', null, 'Review…');
   reviewBtn.title = 'start a review session over this branch: /review <branch> in the new-work composer';
   const newName = el('input', 'field'); newName.placeholder = 'new branch…';
-  const createBtn = el('button', null, 'Create'); createBtn.title = 'create the branch at HEAD and check it out';
-  // A button waits for what it acts on: Create for a name, Switch for another local branch.
-  // Local branches switch and review; a remote-tracking ref (a fetched pull request among
-  // them) reviews only. `keep` names the ref to leave selected after a re-read.
-  const gateCreate = () => { createBtn.disabled = !newName.value.trim(); };
+  const createBtn = el('button', null, 'Create');
+  // Create waits for a name, Switch for another local branch. A remote-tracking ref (a fetched pull
+  // request among them) reviews only. `keep` names the ref to leave selected after a re-read.
+  writeButton(createBtn, 'create the branch at HEAD and check it out', () => newName, () => !!newName.value.trim());
   const isLocal = () => branchSel.selectedOptions[0]?.dataset.kind === 'branch';
-  const gateBranch = () => {
-    switchBtn.disabled = !branchSel.value || !isLocal() || branchSel.value === head.branch;
-    reviewBtn.disabled = !branchSel.value;
-  };
+  writeButton(switchBtn, 'check this branch out (git switch); refused while a session is live here or local changes would be lost',
+    () => branchSel, () => !!branchSel.value && isLocal() && branchSel.value !== head.branch);
+  const gateBranch = () => { switchBtn.sync(); reviewBtn.disabled = !branchSel.value; };
   const paintBranches = (keep) => {
     branchSel.textContent = '';
     // A detached HEAD leads the list, so it never names a branch you are not on.
@@ -698,9 +705,10 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     const had = document.activeElement === reloadBtn;
     reloadBtn.disabled = true;
     try {
-      const [r, w] = await Promise.all([getJSON('/api/git/refs'), getJSON('/api/git/worktree')]);
+      const [r, w, now] = await readGit();
       if (!app.isConnected) return;
       refs = r.refs; head = r.head; wt = w; remotes = r.remotes;
+      setRefusal(now.refusal);
       paintBranches(typeof keep === 'string' ? keep : '');
       paintRemotes();
       if (selected === GIT_WORKTREE) showWorktree();
@@ -725,7 +733,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       if (verb === 'switch' || (verb === 'commit' && body.message === msg.value)) msg.value = '';
       toast(d.message || verb); await reload();
     }
-    catch (e) { toast(e.message, true); }
+    catch (e) { toast(e.message, true); if (e.status === 409) setRefusal(e.message); }
   };
   // A fetch can take a network's time: its two buttons wait, the pressed one saying so. A
   // fetched pull request is left selected, so Review is the next click.
@@ -757,12 +765,42 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     if (had && document.activeElement === document.body) branchSel.focus();
   };
   // The focus moves to the name field before Create disables itself to wait for the next name.
-  createBtn.onclick = () => { const name = newName.value.trim(); newName.value = ''; newName.focus(); gateCreate(); gitWrite('branch', { name }); };
-  newName.oninput = gateCreate;
+  createBtn.onclick = () => { const name = newName.value.trim(); newName.value = ''; newName.focus(); createBtn.sync(); gitWrite('branch', { name }); };
+  newName.oninput = createBtn.sync;
   newName.onkeydown = (e) => { if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); createBtn.click(); } };
   paintBranches();
   paintRemotes();
-  gateCreate(); gatePull();
+  gatePull();
+
+  // -- a session that is live in this checkout ----------------------------------------
+  // The reason stands once, under the toolbar; a phone's working-tree panel covers that, and shows it.
+  const reason = el('div', 'refusals muted');
+  const sayRefusal = () => {
+    const box = phoneLayout.matches && side.querySelector('.git-commit');
+    if (box) box.before(reason); else bar.appendChild(reason);
+    paintRefusals(reason, app.querySelectorAll('[data-write]'), b => !!refusal && (!box || side.contains(b)));
+  };
+  const setRefusal = (words) => {
+    if (words === refusal) return;
+    refusal = words;
+    for (const button of app.querySelectorAll('[data-write]')) button.sync();
+    sayRefusal();
+  };
+  sayRefusal();
+  new MutationObserver(sayRefusal).observe(side, { childList: true });
+  phoneLayout.addEventListener('change', sayRefusal);
+  const askRefusal = async () => {
+    if (document.hidden) return;
+    try { const { refusal: words } = await getJSON('/api/git/refusal'); if (app.isConnected) setRefusal(words); }
+    catch (_) {} // the next poll asks again
+  };
+  const poll = setInterval(askRefusal, HUB_POLL_MS);
+  document.addEventListener('visibilitychange', askRefusal);
+  live = { close() {
+    clearInterval(poll);
+    document.removeEventListener('visibilitychange', askRefusal);
+    phoneLayout.removeEventListener('change', sayRefusal);
+  } };
 
   // -- the side panel: a commit, or the compare --------------------------------------
   // A phone's panel covers the graph; ‹ Graph closes it with its address, and the focus it held goes
@@ -869,18 +907,18 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     msg.placeholder = staged ? 'commit message for ' + plural(staged, 'file') + ' staged…' : 'commit message…';
     // Commit staged waits for staged files and a message.
     const commitBtn = el('button', 'primary', 'Commit staged');
-    if (!staged) commitBtn.title = 'Nothing staged';
-    const gateCommit = () => { commitBtn.disabled = !staged || !msg.value.trim(); };
-    msg.oninput = gateCommit; gateCommit();
+    writeButton(commitBtn, staged ? '' : 'Nothing staged', () => msg, () => !!staged && !!msg.value.trim());
+    msg.oninput = commitBtn.sync;
     commitBtn.onclick = () => gitWrite('commit', { message: msg.value });
     commitBox.appendChild(msg); commitBox.appendChild(commitBtn);
     pad.appendChild(commitBox);
     const fileActions = (f) => {
       const row = el('span', 'gf-acts');
       const add = (act, label, title, run) => {
-        const b = el('button', 'mini', label); b.title = title; b.dataset.act = act;
+        const b = el('button', 'mini', label); b.dataset.act = act;
         b.onclick = run;
         row.appendChild(b);
+        writeButton(b, title, () => row.closest('.gf')?.querySelector('.gf-open'));
       };
       if (f.unstaged || f.untracked) add('stage', 'Stage', 'add this file to the index (git add)', () => gitWrite('stage', { paths: [f.path] }));
       if (f.staged) add('unstage', 'Unstage', 'take this file out of the index; its content stays (git restore --staged)', () => gitWrite('unstage', { paths: [f.path] }));

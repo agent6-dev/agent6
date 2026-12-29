@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import itertools
+import os
 import pathlib
 import re
 from collections.abc import Callable
@@ -12,9 +13,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from agent6.sessions import process
 from agent6.ui.web import git_model
 from tests.unit.test_git_history import _git
-from tests.web import test_web_browser
+from tests.web import session_logs, test_web_browser
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page, Route
@@ -790,6 +792,173 @@ def test_a_commit_that_leaves_no_file_keeps_the_message_field_in_place(
     expect(side.locator(".gfiles")).to_have_count(0)
     expect(page.locator(".gc-wt")).to_have_count(0)
     assert message.bounding_box() == before
+    assert errors == [], errors
+
+
+REFUSAL = "session busy-AAA111 is live in this checkout; wait for it or stop it first"
+
+
+def _return_to_the_tab(page: Page) -> None:
+    """Fire the event of a tab that comes back to the front, at which the page asks at once."""
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+
+def _stop_the_polls(page: Page) -> None:
+    """Stop an installed clock, so that no poll brings what the test waits for next."""
+    page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)
+
+
+@pytest.mark.parametrize(("width", "resized"), [(1280, 390), (390, 1280)])
+def test_a_live_session_closes_the_writes_and_the_page_says_why_once(
+    open_page: OpenPage, dirty_git_port: int, tmp_path: pathlib.Path, width: int, resized: int
+) -> None:
+    """Stage, Discard… and Create looked open, and each press was refused.
+
+    Discard… asked its question first and was refused after the yes. A phone's panel covers the
+    toolbar, so the reason stands in the panel there.
+    """
+    from playwright.sync_api import expect
+
+    session = session_logs.write_run(tmp_path, "busy-AAA111", [], live=True)
+    _git(tmp_path, "branch", "twin")
+    _git(tmp_path, "remote", "add", "up", str(tmp_path))
+    page, errors = open_page(dirty_git_port)
+    page.clock.install()
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git")
+    said = page.get_by_text("is live in this checkout")
+
+    def says(toolbar: str, panel: str = "", *, shown: int = width) -> None:
+        """Check that the one line shows whole, after the names of the buttons in view."""
+        names = [toolbar, panel] if shown > 780 else [panel or toolbar]
+        expect(said).to_have_text([f"{', '.join(filter(None, names))}: {REFUSAL}"])
+        expect(said).to_be_visible()
+        expect(said).to_be_in_viewport(ratio=1)
+
+    says("Switch, Create")
+    page.get_by_placeholder("new branch…").fill("topic")
+    page.locator(".git-branch select").first.select_option("twin")
+    toolbar = [
+        page.get_by_role("button", name=name, exact=True, include_hidden=True)
+        for name in ("Switch", "Create")
+    ]
+    for button in toolbar:
+        expect(button).to_be_disabled()
+        expect(button).to_have_attribute("title", REFUSAL)
+        expect(button).to_have_accessible_description(f"Switch, Create: {REFUSAL}")
+    for name in ("Review…", "Fetch"):  # neither writes to the checkout
+        expect(page.get_by_role("button", name=name, exact=True)).to_be_enabled()
+
+    page.locator(".gc-wt").click()
+    side = page.locator(".git-side")
+    side.get_by_role("textbox", name="Commit message").fill("Rename f to g")
+    says("Switch, Create", "Commit staged, Stage, Discard, Unstage")
+    rows = side.locator(".gf-acts button")
+    expect(rows).to_have_count(7)
+    side.get_by_role("button", name="tree", exact=True).click()
+    commit = side.get_by_role("button", name="Commit staged", exact=True)
+    for button in (commit, *rows.all()):
+        expect(button).to_be_disabled()
+        expect(button).to_have_attribute("title", REFUSAL)
+    line = said.element_handle()
+    for _ in range(2):  # the page has read the first answer when the second comes
+        with page.expect_response("**/api/git/refusal"):
+            page.clock.run_for(4_000)
+    assert line.evaluate("e => e.isConnected")  # a selection in it outlives the poll
+
+    process.clear_worker_pid(session)
+    page.clock.run_for(4_000)
+    expect(commit).to_be_enabled()
+    expect(said).to_have_count(0)
+    for button in (*toolbar, *rows.all()):
+        expect(button).to_be_enabled()
+        assert button.get_attribute("title") not in ("", REFUSAL)
+        assert button.get_attribute("aria-describedby") is None
+    process.write_worker_pid(session, os.getpid())
+    _return_to_the_tab(page)
+    for button in (*toolbar, commit, *rows.all()):
+        expect(button).to_be_disabled()
+    in_tree = "Commit staged, Unstage, Stage, Discard"  # folders come first there
+    says("Switch, Create", in_tree)
+    page.set_viewport_size({"width": resized, "height": 844})
+    says("Switch, Create", in_tree, shown=resized)
+    assert errors == [], errors
+
+
+@pytest.mark.parametrize("way", ["a refused press", "refresh"])
+def test_the_git_page_can_learn_of_a_new_session_between_two_polls(
+    open_page: OpenPage, dirty_git_port: int, tmp_path: pathlib.Path, way: str
+) -> None:
+    """After a refused press the button stood open for the next one."""
+    from playwright.sync_api import expect
+
+    page, _errors = open_page(dirty_git_port)
+    page.clock.install()
+    page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/worktree")
+    stage = page.locator(".gf[data-path='b.txt']").get_by_role("button", name="Stage", exact=True)
+    expect(stage).to_be_enabled()
+    _stop_the_polls(page)
+    session_logs.write_run(tmp_path, "busy-AAA111", [], live=True)
+    if way == "refresh":
+        page.get_by_role("button", name="refresh", exact=True).click()
+    else:
+        stage.click()
+        expect(page.locator("#toasts .toast")).to_have_text(REFUSAL)
+    expect(stage).to_be_disabled()
+    expect(page.locator(".git-bar").get_by_text(REFUSAL)).to_be_visible()
+
+
+@pytest.mark.parametrize("verb", ["Create", "Commit staged", "Stage"])
+def test_a_write_that_closes_hands_its_focus_to_what_it_acts_on(
+    open_page: OpenPage, dirty_git_port: int, tmp_path: pathlib.Path, verb: str
+) -> None:
+    """A button that closes under the focus would drop it to the page; typed text stays."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(dirty_git_port)
+    page.clock.install()
+    page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/worktree")
+    row = page.locator(".gf[data-path='b.txt']")
+    name = page.get_by_placeholder("new branch…")
+    message = page.get_by_role("textbox", name="Commit message")
+    name.fill("topic")
+    message.fill("Rename f to g")
+    scope = row if verb == "Stage" else page
+    scope.get_by_role("button", name=verb, exact=True).focus()
+    _stop_the_polls(page)
+    session_logs.write_run(tmp_path, "busy-AAA111", [], live=True)
+    _return_to_the_tab(page)
+    target = {"Create": name, "Commit staged": message, "Stage": row.locator(".gf-open")}[verb]
+    expect(target).to_be_focused()
+    expect(scope.get_by_role("button", name=verb, exact=True)).to_be_disabled()
+    expect(name).to_have_value("topic")
+    expect(message).to_have_value("Rename f to g")
+    assert errors == [], errors
+
+
+@pytest.mark.parametrize("gone", ["hidden", "left"])
+def test_the_git_page_asks_for_a_live_session_only_while_it_shows(
+    open_page: OpenPage, git_port: int, gone: str
+) -> None:
+    """A hidden tab and a page that was left ask the server nothing."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.clock.install()
+    page.goto(f"http://127.0.0.1:{git_port}/#/git")
+    expect(page.locator(".gc-row").first).to_be_visible()
+    with page.expect_response("**/api/git/refusal"):
+        page.clock.run_for(4_000)
+    if gone == "hidden":
+        page.evaluate("Object.defineProperty(document, 'hidden', {value: true})")
+    else:
+        page.goto(f"http://127.0.0.1:{git_port}/#/questions")
+        expect(page.locator(".qsets")).to_be_visible()
+    asked = _held(page, "**/api/git/refusal")
+    _return_to_the_tab(page)
+    page.clock.run_for(8_000)
+    page.wait_for_timeout(300)
+    assert asked == []
     assert errors == [], errors
 
 

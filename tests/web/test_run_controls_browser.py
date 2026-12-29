@@ -45,7 +45,7 @@ def test_run_refusals_follow_the_controls_even_with_more_closed(
     page.goto(f"http://127.0.0.1:{port}/#/session/live")
     review = "the session is still live; its record is not complete"
     live = "the session is still live; stop or let it finish first"
-    lines = page.locator(".run-refusals > div")
+    lines = page.locator(".refusals > div")
     expect(lines).to_have_text([f"Review session: {review}", f"Merge, Delete: {live}"])
     expect(lines.last).to_be_in_viewport(ratio=1)
     if width == 390:
@@ -93,7 +93,7 @@ def test_merge_shows_the_selected_refusal_and_drops_hidden_actions(
         (session / "manifest.json").write_text(json.dumps(manifest))
         page.goto(f"http://127.0.0.1:{port}/#/session/{name}")
         expect(page.locator(".card-head .kv")).to_contain_text(name)
-        lines = page.locator(".run-refusals > div")
+        lines = page.locator(".refusals > div")
         merge = page.locator(".actions button", has_text="Merge…")
         if name == "reviewer":
             expect(merge).to_have_attribute("hidden", "")
