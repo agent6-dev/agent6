@@ -76,7 +76,6 @@ def _dispatch(
     repo: pathlib.Path,
     *,
     prepared: bool = False,
-    timeout_s: float = 15,
 ) -> child_records.ChildResult:
     directory = wait.child_dir(paths.state_dir(repo), "co", mode="run")
     directory.mkdir(parents=True, exist_ok=True)
@@ -118,7 +117,8 @@ def _dispatch(
             started = background._start(wf.parallel, ("", "work"))
             assert started.children == ("co-p1-l1",), started.message
         (child,) = wf.parallel.open["co-p1"].children
-        return child.result.result(timeout=timeout_s)
+        # A child's start takes 10 s on a machine that runs the whole suite beside other work.
+        return child.result.result(timeout=60)
     finally:
         group.close()
 
@@ -196,7 +196,7 @@ def test_a_child_commits_as_the_identity_its_parent_resolves(
             }
         )
         session_setup.apply_git_ops_policy(config)
-        result = _dispatch(config, repo, timeout_s=60)
+        result = _dispatch(config, repo)
     assert result.end.status == "finished", result.end.error
     made = background._git(repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>", result.end.ref)
     assert made.split("|") == [identity, identity]
@@ -225,7 +225,7 @@ def test_a_childs_own_commit_and_its_reviewer_carry_the_repositorys_identity(
             }
         )
         session_setup.apply_git_ops_policy(config)
-        result = _dispatch(config, repo, timeout_s=60)
+        result = _dispatch(config, repo)
     assert (result.end.status, result.end.commits) == ("finished", 1), result.end.error
     made = background._git(repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>", result.end.ref)
     assert made.split("|") == ["t <t@example.com>"] * 2
