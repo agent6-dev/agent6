@@ -999,7 +999,7 @@ def test_interrupted_launch_reports_the_reason_and_what_remains(
     )
     cfg = child_env.config()
     clone = worktrees.place(cfg, repo, group) / "child-1"
-    kept = [f"clone kept at child exit: {clone}"]
+    kept = [f"kept clone: {clone}"]
     if stage == "clone":
         clone.mkdir(parents=True)
     else:
