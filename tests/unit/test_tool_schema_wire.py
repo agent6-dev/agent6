@@ -219,7 +219,9 @@ def test_the_metric_description_leaves_the_automatic_readings_to_the_prompt(
         for tool in toolset.tool_definitions(dispatcher, mode="run")
         if tool.name == tools_schema.RunMetricInput.TOOL_NAME
     )
-    assert metric.description == "Run the configured metric command. Returns the parsed score."
+    assert metric.description == (
+        "Run the configured metric command. The result includes `score`: the parsed number or null."
+    )
 
 
 def test_status_pattern_bytes_are_pinned() -> None:

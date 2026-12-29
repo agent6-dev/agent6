@@ -351,7 +351,10 @@ def test_a_plain_no_to_the_automatic_metric_takes_a_sentence_out_of_its_block_al
     assert before.count(sentence) == 1
     assert after == before.replace(sentence, "")
     described = [_description(request, "run_metric_command") for request in sent[:3]]
-    assert described == ["Run the configured metric command. Returns the parsed score."] * 3
+    expected = (
+        "Run the configured metric command. The result includes `score`: the parsed number or null."
+    )
+    assert described == [expected] * 3
 
 
 # --- the metric and the gate -------------------------------------------------------------------

@@ -518,7 +518,9 @@ class RunMetricInput(_ToolInput):
     """The `run_metric_command` tool's arguments."""
 
     TOOL_NAME: ClassVar[str] = "run_metric_command"
-    TOOL_DESCRIPTION: ClassVar[str] = "Run the configured metric command. Returns the parsed score."
+    TOOL_DESCRIPTION: ClassVar[str] = (
+        "Run the configured metric command. The result includes `score`: the parsed number or null."
+    )
 
 
 class FinishSessionInput(_ToolInput):
