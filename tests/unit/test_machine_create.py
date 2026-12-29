@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -513,6 +514,39 @@ def test_create_spend_line_has_tokens_and_an_accurate_partial_marker(
     assert entry.main(["machine", "create", "Greet the user", "--max-attempts", "2"]) == 0
     mark = "~" if partial else ""
     assert f"machine create: spent {mark}$0.03 (in=250 tok, out=50 tok)" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_the_create_bench_reads_what_create_prints(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    partial: bool,
+) -> None:
+    """The bench recorded an exact spend as 0 and counted a failed attempt twice."""
+    monkeypatch.chdir(tmp_path)
+    _stub_preflight(monkeypatch)
+    failed = contracts.AgentExecResult(
+        payload=None, reason="finish_session", usd=0.01, usd_partial=partial
+    )
+    valid = contracts.AgentExecResult(payload=None, reason="finish_session", usd=0.02)
+    _stub_runner(monkeypatch, [({}, failed), (_draft(VALID_MACHINE), valid)])
+    assert entry.main(["machine", "create", "Greet the user"]) == 0
+    printed = tmp_path / "printed"
+    printed.write_text(capsys.readouterr().err, encoding="utf-8")
+
+    script = pathlib.Path("bench/machines/_create-bench/run.sh")
+    script.parent.mkdir(parents=True)
+    shutil.copy(pathlib.Path(__file__).parents[2] / script, script)
+    stub = tmp_path / ".venv" / "bin" / "agent6"
+    stub.parent.mkdir(parents=True)
+    stub.write_text('#!/bin/sh\n[ "$1 $2" != "machine create" ] || cat "$PRINTED" >&2\n')
+    stub.chmod(0o755)
+    monkeypatch.setenv("PRINTED", str(printed))
+    subprocess.run(["bash", script], capture_output=True, check=True)
+    rows = script.with_name("results.jsonl").read_text(encoding="utf-8").splitlines()
+    read = {(row["attempts"], row["spent_usd"]) for row in map(json.loads, rows)}
+    assert read == {(2, 0.03)}, printed.read_text(encoding="utf-8")
 
 
 def test_create_writes_watchable_event_log(
