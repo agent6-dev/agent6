@@ -12,6 +12,7 @@ import os
 import pathlib
 import re
 import threading
+import time
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
@@ -109,6 +110,14 @@ def open_page(browser: Browser) -> Iterator[Callable[[int], tuple[Page, list[str
             context.close()
 
 
+def wait_for_route(page: Page, done: Callable[[], bool]) -> None:
+    """Wait on the page, whose event loop runs the route handlers, until `done` holds."""
+    deadline = time.monotonic() + 10
+    while not done():
+        assert time.monotonic() < deadline, "the request never reached the route"
+        page.wait_for_timeout(50)
+
+
 def test_enter_confirming_an_input_method_candidate_sends_nothing(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
@@ -125,7 +134,7 @@ def test_enter_confirming_an_input_method_candidate_sends_nothing(
     page.wait_for_timeout(300)
     assert posted == []
     task.dispatch_event("keydown", {"key": "Enter"})
-    page.wait_for_timeout(300)
+    wait_for_route(page, lambda: bool(posted))
     assert len(posted) == 1
 
 
@@ -538,7 +547,7 @@ def test_a_late_config_save_does_not_repaint_another_page(
 
     page.route("**/api/config", hold)
     page.get_by_role("dialog").get_by_role("button", name="Save", exact=True).click()
-    page.wait_for_timeout(100)
+    wait_for_route(page, lambda: bool(held))
     assert len(held) == 1
     page.evaluate("location.hash = '#/machines'")
     expect(page.locator(".cfg")).to_have_count(0)

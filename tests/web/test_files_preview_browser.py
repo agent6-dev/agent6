@@ -272,7 +272,7 @@ def test_one_failed_renewal_keeps_the_preview_while_its_lease_runs(
     _pause(page)
     for count in (1, 2):
         page.clock.run_for(10_000)
-        _wait_for(page, lambda count=count: len(answered) == count)
+        test_web_browser.wait_for_route(page, lambda count=count: len(answered) == count)
     page.wait_for_timeout(300)
     assert answered == ["failed", "passed"]
     sync_api.expect(iframe).to_have_count(1)
@@ -315,7 +315,7 @@ def test_a_preview_closes_on_a_refusal_or_once_its_lease_runs_out(
     if not refused:
         for count in (1, 2):
             page.clock.run_for(10_000)
-            _wait_for(page, lambda count=count: len(renewals) == count)
+            test_web_browser.wait_for_route(page, lambda count=count: len(renewals) == count)
             page.wait_for_timeout(300)
             sync_api.expect(iframe).to_have_count(1)
     page.clock.run_for(10_000)
@@ -363,14 +363,6 @@ def _pause(page: Page) -> None:
     """Stop the page's clock, so only `run_for` fires the renewal timer."""
     # Python's clock takes seconds; a second ahead, so rounding never asks for the past.
     page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)
-
-
-def _wait_for(page: Page, done: Callable[[], bool]) -> None:
-    """Wait on the page, whose event loop runs the route handlers, until `done` holds."""
-    deadline = time.monotonic() + 10
-    while not done():
-        assert time.monotonic() < deadline, "the renewal never reached the route"
-        page.wait_for_timeout(50)
 
 
 _CARDS = (

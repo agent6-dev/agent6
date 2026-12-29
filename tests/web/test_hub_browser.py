@@ -556,7 +556,7 @@ def test_a_repeated_start_or_prune_sends_one_request(
     task.press("Enter")
     page.get_by_role("button", name="Prune merged sessions…", exact=True).dblclick()
     page.get_by_role("alertdialog").get_by_role("button", name="Prune").click()
-    page.wait_for_timeout(500)
+    test_web_browser.wait_for_route(page, lambda: len(held) >= 2)
     assert [r.request.url.rsplit("/", 1)[1] for r in held] == ["new", "prune"]
     for route in held:
         route.fulfill(json={"ok": False, "error": "held " + route.request.url})

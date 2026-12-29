@@ -651,7 +651,8 @@ def test_a_fix_on_a_live_run_asks_before_it_steers(
         queued = {"finding_id": "f1", "status": "queued", "message": "steer queued"}
         route.fulfill(json={**queued, "results": [queued]})
 
-    page.route(re.compile(r".*/findings/(f1/)?fix$"), fix)
+    endpoint = re.compile(r".*/findings/(f1/)?fix$")
+    page.route(endpoint, fix)
     page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
     button = page.locator(".card-findings").get_by_role("button", name=name, exact=True).first
     button.focus()
@@ -673,9 +674,9 @@ def test_a_fix_on_a_live_run_asks_before_it_steers(
     page.wait_for_timeout(300)
     assert fixes == []
     button.click()
-    dialog.get_by_role("button", name="Steer to fix").click()
+    with page.expect_response(endpoint):
+        dialog.get_by_role("button", name="Steer to fix").click()
     expect(dialog).to_be_hidden()
-    page.wait_for_timeout(300)
     assert len(fixes) == 1 and fixes[0]["resume"] is False
     assert not errors
 
