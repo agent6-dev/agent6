@@ -1,28 +1,21 @@
 #!/usr/bin/env bash
-# CLI demo video: a real agent6 bug-fix run from the terminal, for people who
-# live in the Claude-Code CLI. Not faked logs -- a real `agent6 run` (real loop,
-# tools, verify, commit) whose LLM calls are served deterministically by the
-# record/replay proxy (llm_proxy.py), so it reproduces exactly with no key.
+# Record the CLI cassette that hero_cli.sh and hero_run.sh replay: a real agent6
+# bug-fix run (real loop, tools, verify, commit) whose LLM calls llm_proxy.py
+# forwards to OpenRouter and saves.
 #
-#   bash docs/screenshots/cli_demo.sh            # replay (default): no key, renders the video
-#   bash docs/screenshots/cli_demo.sh replay
 #   bash docs/screenshots/cli_demo.sh record     # live: real key, recaptures the cassette
 #
-# record forwards each LLM call to OPENROUTER and saves the trajectory into
-# seed/cli-cassette.jsonl (needs a real key in ~/.config/agent6/secrets.toml).
-# replay serves that cassette and drives vhs to produce out/cli-demo.webm.
+# Writes seed/cli-cassette.jsonl (needs a real key in ~/.config/agent6/secrets.toml).
 # The cassette and seed/cli-repo (the buggy stats repo) are committed together;
 # the cassette's edits target that exact source.
 #
-# Needs vhs, ffmpeg, agent6, python3 on PATH (replay); record needs only
-# agent6 + python3 + a key.
+# Needs agent6 and python3 on PATH.
 set -euo pipefail
 
-MODE="${1:-replay}"
+[ "${1:-}" = record ] || { echo "usage: bash docs/screenshots/cli_demo.sh record" >&2; exit 2; }
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 cd "$ROOT"
 SS="$ROOT/docs/screenshots"
-OUT="$SS/out"
 PORT=8902
 CASSETTE="$SS/seed/cli-cassette.jsonl"
 
@@ -40,11 +33,9 @@ export XDG_STATE_HOME="$TMP/state"
 export TREE_SITTER_LANGUAGE_PACK_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}"
 # Model listings are cached under the cache home.
 export XDG_CACHE_HOME="$TMP/cache"
-export AGENT6_DEMO_REPO="$DEMO_REPO"
 mkdir -p "$XDG_CONFIG_HOME/agent6"
 
-# Provider points at the proxy; the demo never reaches a real model in replay.
-# can reach the loopback proxy. the tool network stays private.
+# The provider points at the proxy; the tool network stays private.
 cat > "$XDG_CONFIG_HOME/agent6/config.toml" <<EOF
 [sandbox]
 network = "session"
@@ -72,7 +63,7 @@ model = "openrouter/moonshotai/kimi-k2.6"
 model = "openrouter/moonshotai/kimi-k2.6"
 EOF
 
-# Same starting repo as the recording: the buggy median() + failing test.
+# The starting repo: the buggy median() + failing test.
 rm -rf "$DEMO_REPO"
 mkdir -p "$DEMO_REPO"
 cp -r "$SS/seed/cli-repo/." "$DEMO_REPO/"
@@ -82,42 +73,16 @@ git -C "$DEMO_REPO" -c user.email=demo@agent6.dev -c user.name="agent6 demo" com
 
 TASK="A test in tests/test_stats.py is failing. Find and fix the bug in src/stats.py so the whole suite passes. Keep the change minimal."
 
-if [ "$MODE" = record ]; then
-  command -v agent6 >/dev/null || { echo "cli_demo.sh: missing agent6" >&2; exit 1; }
-  [ -r "$HOME/.config/agent6/secrets.toml" ] || { echo "cli_demo.sh record: need ~/.config/agent6/secrets.toml" >&2; exit 1; }
-  cp "$HOME/.config/agent6/secrets.toml" "$XDG_CONFIG_HOME/agent6/secrets.toml"
-  chmod 600 "$XDG_CONFIG_HOME/agent6/secrets.toml"
-  echo "cli demo: RECORD -> $CASSETTE"
-  AGENT6_PROXY_MODE=record AGENT6_PROXY_UPSTREAM=https://openrouter.ai \
-    AGENT6_PROXY_CASSETTE="$CASSETTE" AGENT6_PROXY_PORT="$PORT" \
-    python3 "$SS/llm_proxy.py" & PROXY_PID=$!
-  sleep 1
-  ( cd "$DEMO_REPO" && agent6 run "$TASK" )
-  echo "cli demo: captured $(grep -c . "$CASSETTE") exchanges"
-  echo "cli demo: the fix the agent made:"
-  git -C "$DEMO_REPO" --no-pager diff
-  exit 0
-fi
-
-# replay: no key needed; prove it by writing a dummy one.
-for bin in vhs ffmpeg ffprobe agent6 python3; do
-  command -v "$bin" >/dev/null 2>&1 || { echo "cli_demo.sh: missing required tool: $bin" >&2; exit 1; }
-done
-[ -s "$CASSETTE" ] || { echo "cli_demo.sh: missing cassette $CASSETTE (run 'cli_demo.sh record' first)" >&2; exit 1; }
-printf '[providers.openrouter]\napi_key = "unused-in-replay"\n' > "$XDG_CONFIG_HOME/agent6/secrets.toml"
+command -v agent6 >/dev/null || { echo "cli_demo.sh: missing agent6" >&2; exit 1; }
+[ -r "$HOME/.config/agent6/secrets.toml" ] || { echo "cli_demo.sh record: need ~/.config/agent6/secrets.toml" >&2; exit 1; }
+cp "$HOME/.config/agent6/secrets.toml" "$XDG_CONFIG_HOME/agent6/secrets.toml"
 chmod 600 "$XDG_CONFIG_HOME/agent6/secrets.toml"
-
-echo "cli demo: REPLAY proxy on :$PORT <- $CASSETTE"
-AGENT6_PROXY_MODE=replay AGENT6_PROXY_CASSETTE="$CASSETTE" AGENT6_PROXY_PORT="$PORT" \
-  AGENT6_PROXY_CHUNK_MS=4 python3 "$SS/llm_proxy.py" & PROXY_PID=$!
+echo "cli demo: RECORD -> $CASSETTE"
+AGENT6_PROXY_MODE=record AGENT6_PROXY_UPSTREAM=https://openrouter.ai \
+  AGENT6_PROXY_CASSETTE="$CASSETTE" AGENT6_PROXY_PORT="$PORT" \
+  python3 "$SS/llm_proxy.py" & PROXY_PID=$!
 sleep 1
-
-mkdir -p "$OUT"
-rm -f "$OUT/cli-demo.webm"
-# Pure typing, no shortcut keys: vhs renders straight to the final webm, no
-# keystroke-toast overlay pass (that is for the TUI tapes with M/r/q shortcuts).
-echo "cli demo: recording with vhs (cli_demo.tape)"
-vhs "$SS/cli_demo.tape"
-python3 "$SS/webm.py" "$OUT/cli-demo.webm"
-[ -s "$OUT/cli-demo.webm" ] || { echo "cli_demo.sh: failed to build cli-demo.webm" >&2; exit 1; }
-echo "cli demo: done -> $OUT/cli-demo.webm"
+( cd "$DEMO_REPO" && agent6 run "$TASK" )
+echo "cli demo: captured $(grep -c . "$CASSETTE") exchanges"
+echo "cli demo: the fix the agent made:"
+git -C "$DEMO_REPO" --no-pager diff

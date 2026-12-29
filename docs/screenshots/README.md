@@ -19,7 +19,7 @@ GIF encoding uses its own palette filter.
 
 ## Files
 
-- `cli_demo.sh`: records or replays a terminal bug-fix run with `cli_demo.tape`, `seed/cli-repo/` and `seed/cli-cassette.jsonl`.
+- `cli_demo.sh record`: records a terminal bug-fix run on `seed/cli-repo/` into `seed/cli-cassette.jsonl`, the cassette `hero_cli.sh` and `hero_run.sh` replay.
 - `generate.sh`: seeds a temporary home, captures TUI PNGs with `tour.tape`, then records `reel.tape` and overlays keystroke toasts.
 - `hero.sh`: cuts and retimes the three hero source recordings into 1440x810 WebM and GIF clips, one per surface.
 - `hero_cli.sh`: replays the CLI cassette through `hero_cli.tape` to record the CLI hero source without overlays.
@@ -83,9 +83,8 @@ The cassette and its seed repo are committed together because the recorded edits
 Re-record with `record` only when the run itself should change.
 The seeded TUI and web tours render saved sessions without running a model.
 
-Outputs under `out/` (built by Pages unless marked on demand):
+Outputs under `out/` (all built by Pages):
 
-- `cli-demo.webm`: terminal bug-fix run followed by `sessions diff`, `attach --raw --since 14` and `sessions show`; on demand, not in CI.
 - `hero-cli.gif`: CLI hero for GitHub's image proxy, built by `hero.sh`.
 - `hero-cli.webm`: CLI hero for the site, built by `hero.sh`.
 - `hero-src-cli.webm`: CLI hero source from `hero_cli.sh`.
@@ -132,7 +131,6 @@ screen. The PNGs are captured separately at 1920x1080.
 ```sh
 # needs vhs + ffmpeg + ffprobe + agent6 on PATH
 bash docs/screenshots/generate.sh        # -> 01-hub.png … tour.webm
-bash docs/screenshots/cli_demo.sh        # -> cli-demo.webm (replay, no key)
 bash docs/screenshots/temps_demo.sh      # -> temps-demo.webm (replay, no key)
 bash docs/screenshots/machine_demo.sh    # -> machine-demo.webm (replay, no key)
 bash docs/screenshots/question_demo.sh   # -> the queued-question run on stdout (replay, no key)

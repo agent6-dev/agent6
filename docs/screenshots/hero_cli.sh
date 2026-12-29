@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Record the CLI hero source: the same real run from the plain terminal,
 # replayed from the committed CLI cassette (llm_proxy.py, no key), captured by
-# vhs as out/hero-src-cli.webm. Same seed and cassette as cli_demo.sh; the
-# pacing differs (model-speed streaming, so the reasoning reads on film).
+# vhs as out/hero-src-cli.webm. cli_demo.sh records the cassette.
 #
 #   bash docs/screenshots/hero_cli.sh
 #
@@ -77,8 +76,7 @@ git -C "$DEMO_REPO" -c user.email=demo@agent6.dev -c user.name="agent6 demo" com
 
 echo "hero_cli: REPLAY proxy on :$PORT <- $CASSETTE"
 # 60ms per SSE chunk paces the replay like a live model (~16s run), so the
-# streamed reasoning reads on film; cli_demo.sh uses 4ms because its terminal
-# beats only need the result.
+# streamed reasoning reads on film.
 AGENT6_PROXY_MODE=replay AGENT6_PROXY_CASSETTE="$CASSETTE" AGENT6_PROXY_PORT="$PORT" \
   AGENT6_PROXY_CHUNK_MS=60 python3 "$SS/llm_proxy.py" & PROXY_PID=$!
 sleep 1

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Record the TUI hero source: a real agent6 run in the run TUI, replayed from
 # the committed CLI cassette (llm_proxy.py, no key), captured by vhs as
-# out/hero-src-tui.webm. Same seed and cassette as cli_demo.sh; only the
-# surface differs (the run TUI instead of the terminal).
+# out/hero-src-tui.webm. cli_demo.sh records the cassette.
 #
 #   bash docs/screenshots/hero_run.sh [TAPE]
 #
@@ -90,8 +89,7 @@ git -C "$DEMO_REPO" -c user.email=demo@agent6.dev -c user.name="agent6 demo" com
 
 echo "hero_run: REPLAY proxy on :$PORT <- $CASSETTE"
 # 60ms per SSE chunk paces the replay like a live model (~20s run), so the TUI
-# has real streaming to show; cli_demo.sh uses 4ms because its terminal beats
-# only need the result.
+# has real streaming to show.
 # One replay per conversation: the run and each child it starts get the whole cassette.
 AGENT6_PROXY_MODE=replay AGENT6_PROXY_CASSETTE="$CASSETTE" AGENT6_PROXY_PORT="$PORT" \
   AGENT6_PROXY_PER_CONVERSATION=1 AGENT6_PROXY_CHUNK_MS=60 python3 "$SS/llm_proxy.py" & PROXY_PID=$!
