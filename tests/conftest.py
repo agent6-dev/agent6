@@ -8,6 +8,7 @@ import contextlib
 import ctypes
 import fcntl
 import gc
+import importlib
 import os
 import pathlib
 import shutil
@@ -160,18 +161,36 @@ def pytest_unconfigure(config: pytest.Config) -> None:
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_collection() -> Generator[None, object, object]:
+def pytest_collection(session: pytest.Session) -> Generator[None, object, object]:
     """Collect with the garbage collector off, then keep the collected tests out of its walks.
 
     A walk of the whole suite's tests takes half a second and frees nothing.
     """
     gc.disable()
     try:
+        _import_share(session.config)
         return (yield)
     finally:
         gc.freeze()
         gc.set_threshold(20_000)
         gc.enable()
+
+
+def _import_share(config: pytest.Config) -> None:
+    """Import this worker's share of a whole run's test files before it collects them all.
+
+    An import saves the bytecode: each worker compiles a share and loads the others'.
+    """
+    worker = getattr(config, "workerinput", None)
+    if worker is None or config.args != config.getini("testpaths"):
+        return
+    tests = pathlib.Path(__file__).parent
+    files = sorted(tests.rglob("test_*.py"))
+    for path in files[int(worker["workerid"].removeprefix("gw")) :: worker["workercount"]]:
+        name = ".".join(path.relative_to(tests.parent).with_suffix("").parts)
+        # The collection imports a file that fails here once more, and reports it.
+        with contextlib.suppress(Exception):
+            importlib.import_module(name)
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
