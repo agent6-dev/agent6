@@ -21,7 +21,7 @@ from agent6.app import fork_worktrees, merge
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
-from agent6.sessions import budget_events, child_dispatch, event_log
+from agent6.sessions import budget_events, child_dispatch, event_log, ipc_approvals
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import history, ref_read, status_read, tree_read, worktree_ops
@@ -279,7 +279,19 @@ def _print_unverified(
         "\nnothing verified the final tree: no verify ran this execution, or the tree changed"
         " after the last green."
     )
-    if result.completed:
+    if not result.completed:
+        return
+    if (
+        manifest is not None
+        and manifest.policy.run_commands == "ask"
+        and ipc_approvals.standing_answer(layout.session_dir, ipc_approvals.COMMAND_SCOPE)
+        == "session-deny"
+    ):
+        reporter.out(
+            '  This session\'s "deny all" blocks commands on resume while sandbox.run_commands'
+            ' resolves to "ask".'
+        )
+    else:
         reporter.out(
             f'  resume and run the gate:  agent6 resume {layout.session_id} --steer "verify"'
         )

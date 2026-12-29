@@ -11,6 +11,7 @@ from agent6 import budget, errors, paths
 from agent6.app import finalize, fork_worktrees, reporter, role_providers
 from agent6.harness import loop_snapshot
 from agent6.providers import provider_types
+from agent6.sessions import ipc_approvals
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import entry, session_prompt
 from agent6.vcs.git import ref_read, status_read
@@ -60,13 +61,14 @@ def _end(
     layout: sessions_layout.SessionLayout,
     *,
     policy: str,
+    run_commands: str = "",
     completed: bool = True,
     hidden: frozenset[str] = frozenset(),
 ) -> str:
     manifest = json.loads(layout.manifest_path.read_text(encoding="utf-8"))
     manifest.update(
         git_control="model" if policy == "model" else "agent6",
-        policy={"commit_per_turn": policy != "no_commit"},
+        policy={"commit_per_turn": policy != "no_commit", "run_commands": run_commands},
     )
     layout.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     result = loop_snapshot.SessionResult(
@@ -97,6 +99,19 @@ def _end(
         hidden=hidden,
     )
     return "\n".join(lines)
+
+
+@pytest.mark.parametrize("run_commands", ["ask", "allow"])
+def test_verify_advice_respects_a_standing_command_denial(
+    repo: pathlib.Path, layout: sessions_layout.SessionLayout, run_commands: str
+) -> None:
+    """A steer cannot lift a session denial, which applies only under ask."""
+    (repo / "seed.txt").write_text("work\n")
+    ipc_approvals.set_session_deny(layout.session_dir, ipc_approvals.COMMAND_SCOPE)
+    out = _end(repo, layout, policy="model", run_commands=run_commands)
+    assert "nothing verified the final tree" in out
+    assert ('"deny all" blocks commands on resume' in out) is (run_commands == "ask")
+    assert ('--steer "verify"' in out) is (run_commands == "allow")
 
 
 @pytest.mark.parametrize("policy", ["model", "no_commit", "failed_commit"])
