@@ -478,22 +478,37 @@ def test_a_private_folder_behind_a_link_in_a_write_grant_warns_of_the_link(
 
 
 _VARIABLES = ("XDG_CONFIG_HOME", "XDG_STATE_HOME")
+# Each `sandbox.isolation` that names a level, with what a start resolves it to.
+_LEVELS: dict[str, kinds.IsolationLevel] = {
+    "full": "full",
+    "partial": "partial",
+    "none": "none",
+    "container": "none",
+}
 
 
-def _through(ws: pathlib.Path, link: pathlib.Path, target: pathlib.Path, variable: str) -> str:
+def _through(
+    ws: pathlib.Path,
+    link: pathlib.Path,
+    target: pathlib.Path,
+    variable: str,
+    level: kinds.IsolationLevel = "full",
+) -> str:
+    commands = "commands" if level == "none" else "jailed commands"
     return (
-        f"jailed commands can change the link {link} -> {target}, because it sits inside the"
+        f"{commands} can change the link {link} -> {target}, because it sits inside the"
         f" workspace {ws}. A later run would then take what the link leads to as agent6's folder."
         f" Set {variable} to a path that does not go through the workspace."
     )
 
 
+@pytest.mark.parametrize("isolation", _LEVELS)
 @pytest.mark.parametrize("variable", _VARIABLES)
 @pytest.mark.parametrize("at", ["dot", "conf/dot", "dot/agent6"])
-def test_a_private_folder_behind_a_link_in_the_workspace_warns_once(
-    disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch, variable: str, at: str
+def test_a_private_folder_behind_a_link_in_the_workspace_warns_once_at_every_level(
+    disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch, variable: str, at: str, isolation: str
 ) -> None:
-    """The start said nothing, and a command could choose what a later run loads."""
+    """Below `full` the start said nothing, and a command could choose what a later run loads."""
     ws, dotfiles = disk / "ws", disk / "dotfiles"
     (dotfiles / "agent6").mkdir(parents=True)
     link = ws / at
@@ -502,13 +517,12 @@ def test_a_private_folder_behind_a_link_in_the_workspace_warns_once(
     target = dotfiles / "agent6" if own else dotfiles
     link.symlink_to(target, target_is_directory=True)
     monkeypatch.setenv(variable, str(link.parent if own else link))
-    assert confine.config_refusal(_cfg(), "full", ws) is None
-    assert _warned(_cfg(), ws) == [_through(ws, link, target, variable)]
-    for level in ("partial", "none"):
-        assert not [line for line in _warned(_cfg(), ws, level) if "the workspace" in line]
+    cfg, level = _cfg(isolation=isolation), _LEVELS[isolation]
+    assert confine.config_refusal(cfg, level, ws) is None
+    assert _warned(cfg, ws, level) == [_through(ws, link, target, variable, level)]
     # The advice works.
     monkeypatch.setenv(variable, str(dotfiles))
-    assert _warned(_cfg(), ws) == []
+    assert _warned(cfg, ws, level) == []
 
 
 def test_both_private_folders_behind_one_link_in_the_workspace_warn_beside_a_grant(
@@ -534,19 +548,38 @@ def test_both_private_folders_behind_one_link_in_the_workspace_warn_beside_a_gra
     ]
 
 
-def test_a_link_that_no_command_of_the_workspace_can_change_draws_no_warning(
+def test_a_link_that_a_mount_keeps_from_commands_warns_only_below_full(
     disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One in a hidden folder of the workspace, and one outside it."""
+    """`full` binds `.git` read-only and masks a hidden folder, and no other level does."""
     ws, dotfiles = disk / "ws", disk / "dotfiles"
     dotfiles.mkdir()
-    for link, cfg in (
-        (ws / "conf" / "dot", _cfg(hide_paths=[str(ws / "conf")])),
-        (disk / "dot", _cfg()),
+    (ws / ".git").mkdir()
+    for folder, hidden, isolations in (
+        (".git", (), tuple(_LEVELS)),
+        # `partial` and `container` refuse a start that hides a folder of the workspace.
+        ("conf", (str(ws / "conf"),), ("full", "none")),
     ):
+        link = ws / folder / "dot"
         link.symlink_to(dotfiles, target_is_directory=True)
         monkeypatch.setenv("XDG_CONFIG_HOME", str(link))
-        assert _warned(cfg, ws) == [], link
+        for isolation in isolations:
+            level = _LEVELS[isolation]
+            warned = _warned(_cfg(isolation=isolation, hide_paths=hidden), ws, level)
+            said = _through(ws, link, dotfiles, "XDG_CONFIG_HOME", level)
+            assert warned == ([] if isolation == "full" else [said]), (folder, isolation)
+
+
+@pytest.mark.usefixtures("home_outside_tmp")
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_a_link_outside_the_workspace_draws_no_warning(
+    disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: str
+) -> None:
+    """A config folder behind a link of the home, as a dotfiles manager makes it."""
+    (disk / "dotfiles").mkdir()
+    (disk / "dot").symlink_to(disk / "dotfiles", target_is_directory=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(disk / "dot"))
+    assert _warned(_cfg(isolation=isolation), disk / "ws", _LEVELS[isolation]) == []
 
 
 @pytest.mark.parametrize("key", [_KEY, "mcp.servers.notes.sandbox.extra_write_paths"])

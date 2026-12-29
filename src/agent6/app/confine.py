@@ -150,9 +150,15 @@ def warn_sandbox_gaps(
                 f"sandbox.isolation = 'auto' resolved to '{isolation}', not 'full',"
                 f" because {reason}."
             )
-    host = (host_path.skipped_warning(), host_path.install_warning(root))
     for warning in filter(
-        None, (_confinement_warning(isolation, env, cfg), target_policy.host_git_warning(), *host)
+        None,
+        (
+            _confinement_warning(isolation, env, cfg),
+            target_policy.host_git_warning(),
+            host_path.skipped_warning(),
+            host_path.install_warning(root),
+            *_private_folder_warnings(cfg, isolation, root, worktree_git_dir),
+        ),
     ):
         reporter.warn(warning)
     if cfg.sandbox.isolation == "container":
@@ -200,10 +206,7 @@ def warn_sandbox_gaps(
     if isolation != "none":
         resolved_skills = skill_tools.configured_skills(cfg, resolved_skills)
     _warn_grants(cfg, root, grants, isolation, reporter, resolved_skills)
-    for line in (
-        *_private_folder_warnings(cfg, isolation, root, worktree_git_dir),
-        *(() if cloned else repository_warnings(cfg, isolation, root, worktree_git_dir)),
-    ):
+    for line in () if cloned else repository_warnings(cfg, isolation, root, worktree_git_dir):
         reporter.warn(line)
     if isolation in ("full", "partial"):
         lookup = sandbox_paths.program_lookup(
@@ -1370,8 +1373,8 @@ def _private_folder_warnings(
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
 
     Returns:
-        One per exposed folder. Under `full` also one per folder behind a link in the workspace,
-        and one per folder and write grant that moves it.
+        One per exposed folder, and one per folder behind a link that commands can change in the
+        workspace. Under `full` also one per folder and write grant that moves it.
     """
     out = [
         exposure_warning(hidden, region, source, writes=writes)
@@ -1379,18 +1382,19 @@ def _private_folder_warnings(
             cfg, isolation, root, worktree_git_dir
         )
     ]
-    if isolation != "full":
-        return out
+    full, workspace = isolation == "full", root.resolve()
+    # Below `full` nothing keeps commands from a hidden path or the git dirs in the workspace.
+    pinned = pinned_paths(cfg, root) if full else ()
     # Without the workspace, the first of each: no grant is behind it, and its line comes first.
-    jails = [jail[1:] for jail in jail_writes(cfg, root, worktree_git_dir)]
-    pinned, workspace = pinned_paths(cfg, root), root.resolve()
+    jails = [jail[1:] for jail in jail_writes(cfg, root, worktree_git_dir)] if full else []
+    commands = "commands" if isolation == "none" else "jailed commands"
     variables = ("XDG_CONFIG_HOME", "XDG_STATE_HOME")
     for private, variable in zip(paths.private_dirs(), variables, strict=True):
         real = private.resolve()
         link = changeable_link(private, (workspace,), pinned)
         if link is not None:
             out.append(
-                f"jailed commands can change the link {link.link} -> {link.target}, because it sits"
+                f"{commands} can change the link {link.link} -> {link.target}, because it sits"
                 f" inside the workspace {workspace}. A later run would then take what the link"
                 f" leads to as agent6's folder. Set {variable} to a path that does not go through"
                 " the workspace."
