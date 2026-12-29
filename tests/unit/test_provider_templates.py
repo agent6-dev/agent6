@@ -466,10 +466,7 @@ _VARIABLE_UNSET = (
     "[agent6] WARNING: no API key for [providers.work]: its api_key_env, CST_NONE_KEY, is not set."
     " Set it, run `agent6 connect`, or remove api_key_env when the endpoint takes no key."
 )
-_NEEDS_KEY = (
-    "[agent6] WARNING: no API key for [providers.work] (Anthropic). Run `agent6 connect` or set"
-    " the API key env var."
-)
+_NEEDS_KEY = "[agent6] WARNING: no API key for [providers.work] (Anthropic). Run `agent6 connect`."
 _KEYLESS = "No key entered; assuming an unauthenticated/local endpoint."
 
 

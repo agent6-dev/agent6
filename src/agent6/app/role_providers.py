@@ -418,9 +418,10 @@ def _provider_from_entry(
     if isinstance(entry, provider_config.AnthropicProviderEntry):
         # Anthropic needs a key, a token_command credential or `auth_style = "none"`.
         if not key and credential is None and entry.auth_style != "none":
+            variable = f", or set the {entry.api_key_env} env var" if entry.api_key_env else ""
             raise provider_types.ProviderError(
                 f"No API key for provider {provider_name!r}. Run `agent6 connect`"
-                f" to store one, or set the {entry.api_key_env or 'provider'} env var."
+                f" to store one{variable}."
             )
         return anthropic.AnthropicProvider(
             api_key=key or "",

@@ -12,6 +12,7 @@ from unittest import mock
 import pytest
 
 from agent6.app import role_providers
+from agent6.app.session import setup as session_setup
 from agent6.config import harness_config, model_roles, provider_config, secret_store
 from agent6.config import model as config_model
 from agent6.providers import chatgpt, oauth, oauth_protocol, openai, provider_types
@@ -87,6 +88,42 @@ def test_chatgpt_construction_reads_account_through_shared_holder(
     assert isinstance(provider, chatgpt.ChatGPTProvider)
     assert isinstance(provider.credential, oauth.OAuthCredential)
     assert provider.account_id == "from-holder"
+
+
+@pytest.mark.parametrize(
+    ("variable", "start", "built"),
+    [
+        (None, "`agent6 connect`.", "`agent6 connect` to store one."),
+        (
+            "MY_KEY",
+            "`agent6 connect` or set the MY_KEY env var.",
+            "`agent6 connect` to store one, or set the MY_KEY env var.",
+        ),
+    ],
+)
+def test_a_missing_anthropic_key_names_only_a_variable_agent6_reads(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str | None,
+    start: str,
+    built: str,
+) -> None:
+    """Without `api_key_env`, both refusals said to set a variable that nothing reads."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv("MY_KEY", raising=False)
+    entry = provider_config.AnthropicProviderEntry(backend="anthropic", api_key_env=variable)
+    cfg = config_model.Config(
+        providers={"p": entry},
+        models=model_roles.ModelsConfig(default=harness_config.RoleModel(provider="p", model="m")),
+    )
+    assert session_setup.check_provider_keys(cfg) == (
+        f"no API key for [providers.p] (Anthropic). Run {start}"
+    )
+    with pytest.raises(provider_types.ProviderError) as refused:
+        role_providers.build_role_provider(
+            cfg, "worker", transcript_sink=mock.MagicMock(), budget=mock.MagicMock()
+        )
+    assert str(refused.value) == f"No API key for provider 'p'. Run {built}"
 
 
 def test_build_role_provider_forwards_extra_body_and_headers() -> None:

@@ -618,10 +618,8 @@ def key_refusal(
     if key or entry.token_command or entry.auth_style == "none":
         return None
     if isinstance(entry, provider_config.AnthropicProviderEntry):
-        return (
-            f"no API key for [providers.{name}] (Anthropic). Run"
-            f" `agent6 connect` or set the {entry.api_key_env or 'API key'} env var."
-        )
+        variable = f" or set the {entry.api_key_env} env var" if entry.api_key_env else ""
+        return f"no API key for [providers.{name}] (Anthropic). Run `agent6 connect`{variable}."
     if entry.api_key_env:
         # An endpoint that takes no key names no variable.
         return (
