@@ -45,7 +45,7 @@ agent6 completions bash --print    # print the script, for eval or a dotfiles re
 - Python 3.13 or newer
 - git 2.47 or newer
 - One [provider](providers.md): Anthropic, any OpenAI-compatible endpoint (a local one needs no key), a ChatGPT subscription, or a Claude Code login (`agent6 connect claude`)
-- For the sandbox, Linux on x86_64 or aarch64, as recent as Debian 13 or Ubuntu 26.04 LTS
+- For the sandbox, Linux on x86_64 or aarch64: Debian 13, Ubuntu 26.04 LTS, or newer
 - `tree-sitter-language-pack` ships wheels for glibc 2.34 and newer on x86_64 and aarch64, and for macOS 15 and newer on Apple silicon.
   Without a wheel, installation builds it with maturin and needs a Rust toolchain.
 
