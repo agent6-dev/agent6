@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import pathlib
+import shlex
 from typing import Any
 
 import pytest
@@ -411,6 +412,44 @@ def test_an_undo_of_a_steer_keeps_the_task(
 
     assert said.startswith(f"TASK:\n{_OLD}\n\n") and f"its task.\n{_NEW}" in said
     assert "Go on" not in said
+
+
+@pytest.mark.parametrize("resume", [False, True], ids=["seed alone", "resumed without text"])
+def test_a_second_undo_takes_back_the_opening_message(
+    endpoint: driver_change.Endpoint,  # noqa: F811
+    repo: pathlib.Path,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    resume: bool,
+) -> None:
+    """The second `/undo` refused or left the first edit and the old task in place."""
+    path = repo / "README.md"
+
+    def edit(old: str, new: str) -> None:
+        args = {"path": path.name, "old_string": old, "new_string": new}
+        endpoint.script.append(lambda _request: ("apply_edit", args))
+
+    def take_back(session_id: str, words: str) -> str:
+        assert roles.cli("resume", session_id, "--steer", "/undo") == 0
+        command = shlex.split(capsys.readouterr().out.splitlines()[-1])
+        assert command[3:] == ["--steer", words]
+        return command[2]
+
+    edit("base", "first")
+    assert driver_change.run() == 0
+    edit("first", "second")
+    assert roles.cli("resume", "s-AAAAAA", "--steer", "Go on") == 0
+    assert path.read_text() == "second\n"
+
+    fork = take_back("s-AAAAAA", "Go on")
+    assert path.read_text() == "first\n"
+    if resume:
+        assert roles.cli("resume", fork) == 0
+    opening = take_back(fork, _OLD)
+    assert path.read_text() == "base\n"
+
+    said = _said(_first_request(endpoint, "resume", opening, "--steer", _NEW))
+    assert said.startswith(f"TASK:\n{_NEW}\n\n")
+    assert _OLD not in said and "Go on" not in said and "OPERATOR STEERING" not in said
 
 
 @pytest.mark.parametrize("why", ["no key", "an edit that nobody can be asked about"])

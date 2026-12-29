@@ -15,6 +15,7 @@ import contextlib
 import dataclasses
 import os
 import pathlib
+from collections.abc import Iterator
 
 from agent6 import errors, grammar, task_text, terminal
 from agent6 import paths as agent6_paths
@@ -25,7 +26,7 @@ from agent6.config import layer, validation
 from agent6.config import model as config_model
 from agent6.graph import storage
 from agent6.harness import loop_snapshot
-from agent6.sessions import event_log, journal, lock, process
+from agent6.sessions import event_log, journal, lineage, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import index_ops, merge_ops, ref_read, status_read, tree_read
@@ -34,22 +35,6 @@ from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _Checkpoint:
-    """Locate a checkpoint.
-
-    Attributes:
-        session_id: The session holding it.
-        at_turn: The file it sits in, what `fork --at-turn` addresses.
-        turn: The turn its conversation stands before, the number every surface prints; a
-            fork's seed differs, file 0 holding its source's turn N.
-    """
-
-    session_id: str
-    at_turn: int
-    turn: int
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -71,17 +56,32 @@ class UndoTarget:
     opening: bool
 
 
-def _snapshot_at(
-    layout: sessions_layout.SessionLayout, at_turn: int
-) -> loop_snapshot.SessionSnapshot | None:
-    """Return the checkpoint in the file, or None when it is unreadable."""
-    try:
-        return loop_snapshot.load_session_snapshot(layout.checkpoint_path(at_turn))
-    except (OSError, ValueError):
-        return None
+def _checkpoint_candidates(
+    src: sessions_layout.SessionLayout, turns: list[int], *, opening: bool
+) -> Iterator[tuple[sessions_layout.SessionLayout, int]]:
+    """Search each fork back to its seed, then its source.
+
+    Args:
+        src: The session to undo.
+        turns: Its checkpoints before the newest one, in order.
+        opening: For the opening task, check only the first file of each session.
+
+    Yields:
+        The session and file of each candidate, newest first.
+    """
+    seen: set[str] = set()
+    while src.session_id not in seen:
+        seen.add(src.session_id)
+        for at_turn in turns[:1] if opening else reversed(turns):
+            yield src, at_turn
+        parent = lineage.fork_source(src.session_dir)
+        if parent is None or not parent.is_dir():
+            return
+        src = sessions_layout.layout_of(parent)
+        turns = storage.list_checkpoint_turns(src)
 
 
-def undo_target(  # noqa: PLR0911 - each refusal names its own reason
+def undo_target(
     src: sessions_layout.SessionLayout,
     *,
     user_task: str | None = None,
@@ -89,8 +89,8 @@ def undo_target(  # noqa: PLR0911 - each refusal names its own reason
 ) -> UndoTarget | None:
     """Resolve the checkpoint `/undo` forks a session at.
 
-    The newest checkpoint, in the session or up its fork lineage, whose conversation ends
-    before the last operator message. With only the opening task, the earliest checkpoint.
+    A steer needs the newest checkpoint before its delivery.
+    The opening task needs the checkpoint before turn 1, which a fork's seed need not be.
 
     Args:
         src: The session to undo.
@@ -100,7 +100,7 @@ def undo_target(  # noqa: PLR0911 - each refusal names its own reason
     Returns:
         The target, or None with the reason printed.
     """
-    turns = sorted(storage.list_checkpoint_turns(src))
+    turns = storage.list_checkpoint_turns(src)
     if not turns:
         reporter.err(f"nothing to undo: {src.session_id} has no checkpoints.")
         return None
@@ -110,60 +110,33 @@ def undo_target(  # noqa: PLR0911 - each refusal names its own reason
     except (OSError, ValueError) as exc:
         reporter.error(f"cannot read checkpoint {newest} of {src.session_id}: {exc}")
         return None
-    count, last_text = snap.last_steer
+    count, words = snap.last_steer
     if not count:
-        if len(turns) < 2:
+        if len(turns) == 1 and snap.next_turn == 1:
             reporter.err(f"nothing to undo: {src.session_id} is at its opening message.")
             return None
-        first = _snapshot_at(src, turns[0])
-        if first is None:
-            reporter.error(f"cannot read checkpoint {turns[0]} of {src.session_id}.")
-            return None
         words = snap.operator_task or user_task or task_text.operator_task_text(snap.original_task)
-        return UndoTarget(
-            src.session_id, turns[0], first.next_turn, words, opening=first.next_turn == 1
-        )
-    target = _newest_checkpoint_below(src, count)
-    if target is None:
+    seed = None
+    for source, at_turn in _checkpoint_candidates(src, turns[:-1], opening=not count):
+        try:
+            before = loop_snapshot.load_session_snapshot(source.checkpoint_path(at_turn))
+        except (OSError, ValueError):
+            if count:
+                continue
+            reporter.error(f"cannot read checkpoint {at_turn} of {source.session_id}.")
+            return None
+        if count and before.last_steer[0] >= count:
+            continue
+        opening = not count and before.next_turn == 1
+        target = UndoTarget(source.session_id, at_turn, before.next_turn, words, opening=opening)
+        if count or opening:
+            return target
+        # Without the opening checkpoint a fork can still rewind its own work to its seed.
+        if source == src:
+            seed = target
+    if seed is None:
         reporter.err(f"nothing to undo: no state before the last message of {src.session_id}.")
-        return None
-    return UndoTarget(target.session_id, target.at_turn, target.turn, last_text, opening=False)
-
-
-def _newest_checkpoint_below(
-    layout: sessions_layout.SessionLayout,
-    delivery: int,
-    *,
-    seen: frozenset[str] = frozenset(),
-) -> _Checkpoint | None:
-    """Return the checkpoint before the last message first appeared, following fork lineage.
-
-    A fork carries one seed checkpoint, so walking past it resolves in the parent.
-
-    Args:
-        layout: The session to search.
-        delivery: The number of the last steer delivered to the session.
-        seen: The sessions already walked; a revisited id (a corrupt lineage) ends the walk.
-
-    Returns:
-        The checkpoint, or None when no ancestor holds one.
-    """
-    for at_turn in sorted(storage.list_checkpoint_turns(layout), reverse=True):
-        snap = _snapshot_at(layout, at_turn)
-        if snap is not None and snap.last_steer[0] < delivery:
-            return _Checkpoint(layout.session_id, at_turn, snap.next_turn)
-    try:
-        parent = sessions_manifest.read_manifest(layout.session_dir).forked_from_session_id
-    except sessions_manifest.ManifestError:
-        return None
-    if not parent or parent in seen:
-        return None
-    parent_layout = sessions_layout.SessionLayout(
-        state_dir=layout.state_dir, session_id=parent, subdir=layout.subdir
-    )
-    if not parent_layout.session_dir.is_dir():
-        return None
-    return _newest_checkpoint_below(parent_layout, delivery, seen=seen | {layout.session_id})
+    return seed
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
