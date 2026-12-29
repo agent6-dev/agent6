@@ -580,3 +580,24 @@ def test_the_prompt_says_whether_a_command_can_write_the_workspace(
 def test_a_run_prompt_names_no_read_only_workspace(tmp_path: pathlib.Path) -> None:
     prompt = _prompt(tmp_path, "run", "full")
     assert "the workspace read-only" not in prompt
+
+
+def test_a_workspace_below_the_top_of_a_checkout_refuses(tmp_path: pathlib.Path) -> None:
+    """A workspace is the top of a checkout or a folder in no repository."""
+    repo = (tmp_path / "repo").resolve()
+    (repo / ".git").mkdir(parents=True)
+    (repo / "pkg" / "deep").mkdir(parents=True)
+    nested = repo / "vendor"
+    nested.mkdir()
+    (nested / ".git").write_text("gitdir: ../.git/modules/vendor\n", encoding="utf-8")
+    alone = tmp_path / "alone"
+    alone.mkdir()
+
+    assert confine.below_top_refusal(repo) is None
+    assert confine.below_top_refusal(nested) is None
+    assert confine.below_top_refusal(alone) is None
+    for below in (repo / "pkg", repo / "pkg" / "deep"):
+        assert confine.below_top_refusal(below) == (
+            "agent6 starts at the repository's top level, and this is a subdirectory of"
+            f" {repo}. Run it from there."
+        )

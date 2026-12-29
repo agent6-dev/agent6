@@ -384,7 +384,7 @@ The Git page's **Fetch** connects wherever the remote's URL points with the oper
 |---|---|---|
 | write `.git`, under `partial`, `none` or `container` | the start refuses | the start warns, but not under `container` |
 | move `.git` with its folder, through a write grant that holds the workspace two or more levels down | the start refuses | the start refuses under full isolation |
-| from a subfolder, linked worktree or clone, write the checkout or its source repository, `.git` included, through a write grant that covers it | the start refuses | the start refuses under full isolation |
+| from a linked worktree or clone, write the checkout or its source repository, `.git` included, through a write grant that covers it | the start refuses | the start refuses under full isolation |
 | write in the checkout's or source repository's git directory outside the workspace, through a write grant that covers it or lies at or inside it | the start refuses | the start refuses under full isolation |
 
 | Commands could write `.git` | agent6's own git runs |

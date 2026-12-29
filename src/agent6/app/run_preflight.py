@@ -11,6 +11,7 @@ import pathlib
 
 from agent6 import directive, errors, kinds, paths, unicode_text
 from agent6.app import (
+    confine,
     fork_worktrees,
     preflight,
     stamps,
@@ -429,11 +430,9 @@ def check_run(
     if review_world is not None:
         worktree = worktree or review_world.needs_worktree
         task = review_world.message
-    if worktree and (top := paths.checkout_root(repo)) != repo.resolve():
-        reporter.refuse(
-            f"--worktree starts at the repository's top level, and this is a subdirectory of"
-            f" {top}. Run it from there, or run without --worktree."
-        )
+    # Here too: a worktree run judges the worktree it creates, which is always a top.
+    if (refusal := confine.below_top_refusal(repo)) is not None:
+        reporter.refuse(refusal)
         raise preflight.SessionRefusedError(2)
     if worktree and kinds.session_kind(mode).clamps_commands:
         # The review has settled the worktree, so whether a setup command will run is known.

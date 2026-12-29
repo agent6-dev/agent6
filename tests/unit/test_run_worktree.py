@@ -807,18 +807,25 @@ def test_a_missing_provider_key_refuses_before_any_worktree(
     assert _nothing_was_created(repo, "wt-NKEY01")
 
 
+@pytest.mark.parametrize("start", [["run", "--worktree"], ["run"], ["plan"]])
 def test_from_a_subdirectory_refuses(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    start: list[str],
 ) -> None:
-    """A worktree is a whole tree: from a subdirectory the run would widen to all of it."""
+    """A start below the top of a repository refuses before anything is created."""
     repo = _repo(tmp_path, monkeypatch)
     (repo / "sub").mkdir()
     monkeypatch.chdir(repo / "sub")
 
-    assert cli_entry.cli_main(["run", "--worktree", "--session-id", "wt-SUBD01", "task"]) == 2
-    err = capsys.readouterr().err
-    assert "REFUSING: --worktree starts at the repository's top level" in err and str(repo) in err
+    assert cli_entry.cli_main([*start, "--session-id", "wt-SUBD01", "task"]) == 2
+    assert capsys.readouterr().err == (
+        "REFUSING: agent6 starts at the repository's top level, and this is a subdirectory of"
+        f" {repo.resolve()}. Run it from there.\n"
+    )
     assert _nothing_was_created(repo, "wt-SUBD01")
+    assert not (repo / "sub" / ".git").exists()
 
 
 def test_a_base_inside_the_checkout_stays_out_of_its_git(

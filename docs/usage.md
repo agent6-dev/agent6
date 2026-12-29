@@ -138,7 +138,7 @@ Before ending with a [provider error](cli.md#exit-codes-and-end-reasons), agent6
 
 | When | Which `AGENTS.md` files |
 |---|---|
-| Start | The system prompt includes each file from the git root through the working directory, root first. |
+| Start | The system prompt includes the file at the top of the workspace. |
 | `read_file`, `apply_edit` or `apply_patch` first touches a subfolder | The tool appends each intervening file to its result, again on the next touch if compaction drops that result. |
 | Infer verify or setup | The run names the nearest file that states the command. |
 | Code review | Reviews read the same chain from the reviewed base tree. |

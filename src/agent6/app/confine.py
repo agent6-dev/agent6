@@ -1622,6 +1622,17 @@ def check_workspace_packs(
     return None
 
 
+def below_top_refusal(workspace: pathlib.Path) -> str | None:
+    """Return the refusal for a workspace that lies below the top of its checkout."""
+    top = paths.checkout_root(workspace)
+    if top == workspace.resolve():
+        return None
+    return (
+        f"agent6 starts at the repository's top level, and this is a subdirectory of {top}."
+        " Run it from there."
+    )
+
+
 def startup_refusal(
     cfg: config_model.Config,
     isolation: kinds.IsolationLevel,
@@ -1632,7 +1643,7 @@ def startup_refusal(
     cloned: bool = False,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> str | None:
-    """Return the first network or config refusal a run applies before starting.
+    """Return the first workspace, network or config refusal a run applies before starting.
 
     Args:
         cfg: The resolved config.
@@ -1646,14 +1657,18 @@ def startup_refusal(
     Returns:
         The refusal, or None when the run may start.
     """
-    return check_network_support(cfg, isolation) or config_refusal(
-        cfg,
-        isolation,
-        workspace,
-        worktree_git_dir=worktree_git_dir,
-        mcp_network=mcp_network,
-        cloned=cloned,
-        reporter=reporter,
+    return (
+        below_top_refusal(workspace)
+        or check_network_support(cfg, isolation)
+        or config_refusal(
+            cfg,
+            isolation,
+            workspace,
+            worktree_git_dir=worktree_git_dir,
+            mcp_network=mcp_network,
+            cloned=cloned,
+            reporter=reporter,
+        )
     )
 
 

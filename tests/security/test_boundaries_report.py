@@ -184,9 +184,7 @@ def test_boundaries_report_names_the_memory_dir_for_the_file_tools_only(
     _force(monkeypatch, "full")
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    subdir = repo / "src"
-    subdir.mkdir()
-    monkeypatch.chdir(subdir)
+    monkeypatch.chdir(repo)
     state_home = tmp_path / "statehome"
     monkeypatch.setenv("XDG_STATE_HOME", str(state_home))
     mem = paths.state_dir(repo) / "memory"

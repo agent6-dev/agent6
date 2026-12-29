@@ -332,6 +332,8 @@ A renamed or removed config key stops the config from loading with a message tha
 - A start warns by name about each server with `mcp.servers.<name>.sandbox.unconfined = true`.
 - **Breaking:** agent6 refuses a shortened flag as unknown.
   In 0.0.47 and earlier, `--auto` meant `--auto-approve` and `--disable` meant `--disable-sandbox`.
+- **Breaking:** a start in a subdirectory of a repository refuses and names the repository's top level.
+  In 0.0.47 and earlier, a command could create `.git` in such a workspace, and agent6's own git then used that repository in place of yours.
 - **Breaking:** `sandbox.isolation = "full"` requires Linux 5.12 or later.
 - **Breaking:** `sandbox.tool_paths` grants commands read and execute access, not file tools.
   The defaults are `/opt/pipx`, `/usr/local`, `~/.cargo/bin`, `~/.local/bin`, `~/.local/share/pipx`, `~/.local/share/uv/python` and `~/.local/share/uv/tools`.

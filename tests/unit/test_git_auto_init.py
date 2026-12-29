@@ -349,7 +349,7 @@ def test_an_edit_of_a_file_that_was_there_shows_in_the_sessions_diff(
 def test_a_folder_inside_a_repository_is_left_alone(
     host_tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    """A subdirectory is in its repository: no second one is made, and nothing is committed."""
+    """A subdirectory is in its repository: the start refuses, and no second one is made."""
     outer = host_tmp_path / "outer"
     outer.mkdir()
     _git(outer, "init", "-q", "-b", "main")
@@ -359,9 +359,11 @@ def test_a_folder_inside_a_repository_is_left_alone(
     inner = Folder(outer / "inner", host_tmp_path / "config.toml", monkeypatch)
     finish = [("finish_session", {"summary": "Nothing to do."})]
 
-    assert inner.start("run", "--git-init", TASK, replies=[finish], auto_init=True) == 0
+    assert inner.start("run", "--git-init", TASK, replies=[finish], auto_init=True) == 2
 
-    assert "created a git repository" not in capfd.readouterr().err
+    err = capfd.readouterr().err
+    assert f"this is a subdirectory of {outer.resolve()}. Run it from there." in err
+    assert "created a git repository" not in err
     assert inner.names() == ["app.py", "notes.txt"]
     assert _git(outer, "log", "--format=%s", "--all").splitlines() == ["seed"]
     assert _git(outer, "status", "--porcelain").splitlines() == ["?? inner/"]
