@@ -102,7 +102,7 @@ Starting a run on another run's `agent6/` branch asks for confirmation in the ed
 |---|---|
 | Waiting | Pauses the session that asked, including message delivery. |
 | Queued or from an earlier execution | Does not pause the run. |
-| From a child with [`harness.parallel.parent_answers = true`](config.md#harnessparallel) | You can answer under the child's ID before the parent model does. |
+| From a child with [`harness.parallel.parent_answers = true`](config.md#harnessparallel) | You can answer under the child's ID; the parent model can too, except for opening parallel attempts. |
 
 `answer_child` (`id`, `question_id`, `answers`), offered with `parallel` under `harness.parallel.parent_answers = true`, answers a question a child asked with `ask_user`.
 A child's approvals always come to you.
