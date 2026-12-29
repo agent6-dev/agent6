@@ -89,7 +89,7 @@ def test_task_finish_retries(tmp_path: pathlib.Path, setting: int | None, return
     assert [e["turn"] for e in run.events("finish.refused.tasks")] == list(range(2, returns + 2))
     assert run.calls[-1].count("finish_session deferred:") == returns
     if setting is None:
-        assert "the run ends once the list is clear, or on the 4th call." in run.calls[-1]
+        assert "open-task deferrals: 3 of 3 allowed." in run.calls[-1]
     elif returns:
         assert f"{returns} for model-created tasks" in run.calls[-1]
 
@@ -119,13 +119,10 @@ def test_queue_still_returns_three_finishes(tmp_path: pathlib.Path) -> None:
 @pytest.mark.parametrize(
     ("tasks", "clause"),
     [
-        (
-            [("0003", True)],
-            ", except a task queued by the operator (0003), which it only marks passed",
-        ),
+        ([("0003", True)], " except those queued by the operator (0003)"),
         (
             [("0002", False), ("0003", True), ("0005", True)],
-            ", except a task queued by the operator (0003, 0005), which it only marks passed",
+            " except those queued by the operator (0003, 0005)",
         ),
         ([("0002", False)], ""),
     ],
@@ -134,15 +131,15 @@ def test_queue_still_returns_three_finishes(tmp_path: pathlib.Path) -> None:
 def test_the_finish_deferral_says_what_update_task_does_to_a_queued_task(
     tasks: list[tuple[str, bool]], clause: str
 ) -> None:
-    """The deferral told the model to mark a task skipped that `update_task` only marks passed."""
+    """Only skipped and obsolete are off limits on a task the operator queued."""
     listed = [advice.OpenTask(task_id, f"task {task_id}", queued) for task_id, queued in tasks]
     text = finish_gates.task_finish_nudge(
         listed, finish_gates.FinishGates(), finish_gates.OPERATOR_TASK_RETRIES
     )
     assert text is not None
     assert text.splitlines()[-1].removesuffix("</harness>") == (
-        f"update_task marks one skipped or obsolete{clause}; the run ends once the list is"
-        " clear, or on the 4th call."
+        f"update_task can mark tasks skipped or obsolete{clause};"
+        " open-task deferrals: 1 of 3 allowed."
     )
 
 
@@ -151,5 +148,5 @@ def test_the_deferral_with_the_limits_keeps_its_text() -> None:
     text = finish_gates.task_finish_nudge(
         [advice.OpenTask("0003", "task", True)], finish_gates.FinishGates(), 5
     )
-    assert text is not None and "except a task" not in text
+    assert text is not None and "except those" not in text
     assert "Open-task deferrals: 1. Limits on this count: 5 for model-created tasks" in text

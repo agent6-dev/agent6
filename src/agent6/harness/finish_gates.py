@@ -192,14 +192,10 @@ def task_finish_nudge(
     if retries == OPERATOR_TASK_RETRIES:
         # update_task refuses to mark the operator's task skipped or obsolete.
         queued = ", ".join(task.id for task in blockers if task.queued)
-        kept = (
-            f", except a task {models.QUEUED_BY_OPERATOR} ({queued}), which it only marks passed"
-            if queued
-            else ""
-        )
+        kept = f" except those {models.QUEUED_BY_OPERATOR} ({queued})" if queued else ""
         limit = (
-            f"update_task marks one skipped or obsolete{kept}; the run ends once the"
-            " list is clear, or on the 4th call."
+            f"update_task can mark tasks skipped or obsolete{kept};"
+            f" open-task deferrals: {gates.task_nudges_used} of {retries} allowed."
         )
     else:
         limit = (
