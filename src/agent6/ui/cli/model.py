@@ -139,7 +139,7 @@ def _show_assignments(config_paths: tuple[pathlib.Path, ...]) -> int:
     if eff.config.models.resolve("default") is None:
         print(
             "\nSet one with: agent6 model default provider/model"
-            " [--effort low|medium|high|xhigh|max]  (prompted if omitted on a terminal)"
+            " [--effort LEVEL]  (prompted if omitted on a terminal)"
         )
     return 0
 

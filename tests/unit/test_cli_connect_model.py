@@ -665,7 +665,10 @@ def test_model_set_and_show(
     out = capsys.readouterr().out
     assert "worker" in out
     assert "claude-x" in out
-    assert "\nSet one with: agent6 model default provider/model" in out
+    assert out.endswith(
+        "\nSet one with: agent6 model default provider/model [--effort LEVEL]"
+        "  (prompted if omitted on a terminal)\n"
+    )
 
     assert cli_entry.main(["model", "default", "anthropic/claude-x"]) == 0
     capsys.readouterr()
