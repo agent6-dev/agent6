@@ -1678,6 +1678,55 @@ def test_delete_action_confirms_then_shells_out(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("deleted", [False, True], ids=["never-any", "last-one-deleted"])
+def test_a_hub_without_a_session_dims_each_action_that_needs_one(
+    tmp_path: pathlib.Path, deleted: bool
+) -> None:
+    """Open, View logs and Findings were offered, did nothing and said nothing."""
+    from textual.widgets._footer import FooterKey
+
+    from agent6.ui.tui import home, menubar
+
+    a6 = tmp_path / "state"
+    ended: list[dict[str, object]] = [
+        {"type": "session.start", "mode": "run", "user_task": "t"},
+        {"type": "session.stop", "reason": "completed", "verification": "passed"},
+    ]
+    needs_one = {
+        "open_selected": "Open selected",
+        "merge_selected": "Merge selected session…",
+        "review_selected": "Review selected session's branch…",
+        "delete_selected": "Delete selected session…",
+        "view_logs": "View logs",
+        "view_findings": "Findings",
+        "toggle_children": "Fold/expand children",
+    }
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(a6, tmp_path)
+        async with app.run_test(size=(160, 40)) as pilot:
+            screen = await waits.mounted(pilot, home.HomeScreen)
+
+            def dimmed() -> set[str]:
+                return {k.action for k in screen.query(FooterKey) if k.has_class("-disabled")}
+
+            if deleted:
+                await waits.wait_for(pilot, lambda: not dimmed(), "the session's actions")
+                assert screen.check_action("open_selected", ()) is True
+                shutil.rmtree(session)
+                screen.action_refresh()
+            shown = {action for action, _ in screen.FOOTER} & set(needs_one) - {"toggle_children"}
+            await waits.wait_for(pilot, lambda: dimmed() == shown, "the dimmed footer")
+            options = [o for m in screen.MENUS for o in menubar._menu_options(m.items, {}, screen)]
+            assert {o.id for o in options if o.disabled} == set(needs_one)
+            offered = {item.label for item, _handler, _help in screen.palette_commands()}
+            assert not offered & set(needs_one.values())
+            assert {"New session…", "Prune merged sessions…", "Questions"} <= offered
+
+    session = _write_run(a6, "runs", "done-AAAAAA", ended) if deleted else a6
+    asyncio.run(scenario())
+
+
 def test_delete_is_greyed_out_for_a_live_run(tmp_path: pathlib.Path) -> None:
     import asyncio
     import os

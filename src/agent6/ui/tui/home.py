@@ -396,6 +396,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         for row in listing:
             emit(row, 0)
         _fill_table(table, labels, pending)
+        emptied = bool(self._runs) and not survivors
         self._runs = survivors
         self._summaries = rows
         self._announce(rows)
@@ -403,7 +404,13 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             row = next((i for i, rd in enumerate(survivors) if rd.name == selected), None)
             if row is not None:
                 table.move_cursor(row=row)
-        count = len(listing)
+        self._show_tally(len(listing))
+        table.show_cursor = table.row_count > 0  # no full-height cursor over an empty body
+        if emptied:
+            self.refresh_bindings()  # no row is left whose highlight would ask `check_action`
+
+    def _show_tally(self, count: int) -> None:
+        """Name the repository and count its sessions in the title."""
         # The empty state says what to do next, as the CLI and the web do.
         tally = (
             'no sessions yet · New session: n or agent6 run "<task>"'
@@ -411,7 +418,6 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             else f"{count} session{'' if count == 1 else 's'}"
         )
         self.app.sub_title = f"{self.repo_cwd.name} · {tally}"
-        table.show_cursor = table.row_count > 0  # no full-height cursor over an empty body
 
     def action_toggle_children(self) -> None:
         """Expand or fold the selected group's children; the cursor stays on the group's row."""
@@ -513,6 +519,8 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             )
         if action in ("merge_selected", "delete_selected"):
             return self._merge_or_delete_applies(action)
+        if action in ("open_selected", "view_findings", "view_logs"):
+            return None if self._selected_dir() is None else True
         return True
 
     def _merge_or_delete_applies(self, action: str) -> bool | None:
