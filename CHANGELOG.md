@@ -266,6 +266,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - A stop interrupts a model call even when output goes to a file.
 - A message you send during a question waits behind it instead of answering it.
 - At `next`, `ask>` and the pause menu, a bracketed paste no longer sends each line separately.
+- `/exit` at the pause menu stops the running command at once, as `/stop` does.
 - After `/undo` of the opening message, the model gets your replacement as its task without the text you took back.
 - `update_task` can no longer mark the root task complete before the run finishes.
 - A child uses its parent's preset and git identity, and its approval shows the isolation and network the command gets.
@@ -274,6 +275,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - A review panel reports `inconclusive` when a reviewer cannot start.
 - `/review` records the panel's findings as a first message or a steer, even with `review.when = "never"`.
 - `agent6 sessions diff`, `sessions compare`, `sessions merge` and `run --from` work with sessions that started before the repository's first commit.
+- After a merge, the `agent6` squash title and summary describe only the work since that merge.
 - If `agent6 run --worktree` cannot copy commits back, agent6 reports the failure, skips `git.auto_merge` and keeps the commits for resume.
 - `agent6 sessions list` still lists sessions if git cannot run in the jail and says why it omitted the unmerged marks.
 - A git process that keeps writing past its output limit no longer grows agent6's memory without bound.
@@ -313,6 +315,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - `agent6 config show` and `agent6 mcp list` hide MCP URL queries.
   If you shared output from these commands or `agent6 config presets`, replace the credentials it showed.
 - `agent6 mcp list` and `agent6 check mcp` list the names of a stdio server's private environment variables without their values.
+- `agent6 check mcp` warns before it sends a credential over plain HTTP to another host, as a start does.
 - Config errors no longer print passwords from provider, MCP, OAuth or telemetry URLs or `sandbox.hosts` entries.
 - `agent6 connect` names the hosts that receive a `token_command` token before you accept the command.
   If you decline, agent6 writes no template and exits 2.
