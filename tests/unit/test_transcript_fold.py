@@ -957,6 +957,38 @@ def test_the_end_line_names_a_provider_error_once(attempts: str) -> None:
     assert "".join(text for text, _style in lines[1]) == f"● failed · {summary}"
 
 
+@pytest.mark.parametrize(
+    ("status", "hint", "error", "expected"),
+    [
+        (400, "", 'HTTP 400: {"message":"no model"}', '(HTTP 400): {"message":"no model"}'),
+        (
+            401,
+            ". Authentication failed.",
+            'HTTP 401: {"message":"bad key"}',
+            '(HTTP 401): {"message":"bad key"}. Authentication failed.',
+        ),
+        (403, ". No access.", "HTTP 403: Denied.", "(HTTP 403): Denied. No access."),
+        # The status used for retries can differ from the one the endpoint returned.
+        (402, ". No credits.", "HTTP 429: quota", "(HTTP 402). No credits. HTTP 429: quota"),
+    ],
+)
+def test_a_provider_reply_never_follows_a_period_and_colon(
+    status: int, hint: str, error: str, expected: str
+) -> None:
+    """The provider's JSON came after the hint, joined with `.:` and a repeated status."""
+    done = transcript.fold_transcript(
+        [
+            {"type": "model.result", "actor": "worker", "ok": False, "error": error},
+            {
+                "type": "session.stop",
+                "reason": "provider_error",
+                "summary": f"provider error at turn 1 (HTTP {status}){hint}",
+            },
+        ]
+    )[-1]
+    assert done.body == f"provider error at turn 1 {expected}"
+
+
 _DONE_LABELS = {
     "finish_session": "finished · unverified",
     "finish_planning": "planned",

@@ -518,13 +518,12 @@ def turn_provider_call(  # noqa: PLR0911
         status = f" (HTTP {exc.status_code})" if exc.status_code else ""
         # A fatal error or a transport failure has no other reason to name.
         detail = f": {exc}" if exc.fatal or exc.status_code is None else ""
+        summary = f"provider error{attempts} at turn {turn}{status}{detail}"
+        period = "." if hint and not summary.endswith((".", "!", "?")) else ""
         return loop_finish.finish(
             harness,
             state,
-            loop_snapshot.End(
-                "provider_error",
-                f"provider error{attempts} at turn {turn}{status}{hint}{detail}",
-            ),
+            loop_snapshot.End("provider_error", summary + period + hint),
             turn=turn,
         )
 

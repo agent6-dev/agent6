@@ -166,7 +166,16 @@ def provider_error_detail(summary: str, error: str) -> str:
 def display_end(reason: str, summary: str, error: str) -> str:
     """Return the end sentence with the driving provider's reason when its call failed."""
     detail = provider_error_detail(summary, error) if reason == "provider_error" else ""
-    return ": ".join(filter(None, (summary, detail)))
+    if detail.startswith("HTTP "):
+        # Put the reply beside its status, before any hint. A 429 can end the run as a 402.
+        status, _, reply = detail.partition(": ")
+        opening, marker, hint = summary.partition(f"({status})")
+        if marker:
+            if reply.endswith((".", "!", "?")):
+                hint = hint.removeprefix(".")
+            return f"{opening}{marker}: {reply}{hint}"
+    separator = " " if summary.endswith(".") else ": "
+    return separator.join(filter(None, (summary, detail)))
 
 
 def gate_word(verification: kinds.Verification | None, *, timed_out: bool) -> str:

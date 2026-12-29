@@ -1506,6 +1506,22 @@ def test_abnormal_end_keeps_an_observed_red_verdict(
     assert result.verification == "failed"
 
 
+@pytest.mark.parametrize("fatal", [False, True])
+def test_a_provider_hint_follows_the_failure_sentence(tmp_path: pathlib.Path, fatal: bool) -> None:
+    """A fatal error followed the credential hint's full stop with a colon."""
+    provider = mock.MagicMock()
+    provider.call.side_effect = provider_types.ProviderError(
+        "Bad key", status_code=401, provider="openrouter", fatal=fatal
+    )
+    result = _run_with_cuts(tmp_path, provider)
+    detail = ": Bad key" if fatal else ""
+    assert result.summary == (
+        f"provider error at turn 1 (HTTP 401){detail}. Authentication failed: check "
+        "[providers.openrouter]'s credential (its key, token command or sign-in) "
+        "with `agent6 connect`."
+    )
+
+
 def test_provider_error_summary_is_concise_not_the_raw_body(tmp_path: pathlib.Path) -> None:
     """A permanent provider error's raw body lands in one diagnostic log line, not the end block.
 
