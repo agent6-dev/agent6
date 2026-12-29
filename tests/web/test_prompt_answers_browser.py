@@ -230,9 +230,12 @@ def test_a_prompt_out_of_sight_still_raises_its_message(
         page.get_by_role("button", name="Widgets", exact=True).click()
         page.locator(".wmenu").get_by_role("button", name="Budget", exact=True).click()
     else:
-        page.locator(".conv-box").hover()
+        box = page.locator(".conv-box")
+        expect(box).to_contain_class("scrolled")
+        box.hover()
         page.mouse.wheel(0, -900)
         expect(page.locator(".card-conv .ci").last).not_to_be_in_viewport()
+        expect(box).not_to_contain_class("tail")
     append(session, _approval(1))
     expect(page.locator(".toast")).to_have_text("asks-AAA111 needs you")
     expect(page.locator(".prompt-box")).not_to_be_in_viewport()
