@@ -23,6 +23,7 @@ from agent6.config import (
     write,
     write_validation,
 )
+from agent6.config import model as config_model
 from agent6.machine import schema as machine_schema
 from agent6.machine import semantics
 from agent6.sandbox import detect
@@ -621,9 +622,13 @@ def _config_list_edit(
             except validation.ConfigError:
                 inherited = None
             current = inherited[0] if inherited is not None else None
-        # An unset or `auto` value holds no list yet: the first element starts one.
         if current is None or current == "auto":
-            current = ()
+            # No list is written yet: the first element starts one if the setting's type is a list.
+            parts = io.split_key(key)
+            setting = parts[2:] if parts[0] == "presets" else parts
+            schema = config_view.field_schema(config_model.Config, setting) if setting else None
+            if schema is None or schema.py_type == "list":  # the write refuses an unknown key
+                current = ()
         if not json_shape.is_sequence(current):
             common.error(f"{key} is not a list field in {target}.")
             return 2

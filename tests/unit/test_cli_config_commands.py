@@ -105,6 +105,35 @@ def test_config_list_edit_echo_keeps_toml_quotes(
         assert after == before
 
 
+@pytest.mark.parametrize("verb", ["add", "remove"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "sandbox.isolation",
+        "compaction.drop_at_chars",
+        "git.commit.name",
+        "presets.mine.sandbox.network",
+    ],
+    ids=["auto-choice", "auto-number", "unset-text", "preset"],
+)
+def test_a_list_edit_refuses_a_setting_whose_type_is_no_list(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str, verb: str
+) -> None:
+    """`auto` read as an empty list, and the refusal said that sandbox.isolation takes no 'full'."""
+    assert _refuse(["config", verb, key, "full"]) == 2
+    target = paths.global_config_path()
+    assert capsys.readouterr() == ("", f"ERROR: {key} is not a list field in {target}.\n")
+    assert not target.exists()
+
+
+def test_a_list_edit_of_an_unknown_key_names_the_key(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A key with no type is refused as unknown, not as no list."""
+    assert _refuse(["config", "add", "sandbox.pass_envs", "PATH"]) == 2
+    assert "unknown config key 'sandbox.pass_envs'. Did you mean" in capsys.readouterr().err
+
+
 def test_set_bool_is_typed_not_string(iso: pathlib.Path) -> None:
     assert _run(["config", "set", "git.auto_merge", "true"]) == 0
     git = _global_toml(iso)["git"]
