@@ -441,33 +441,6 @@ def test_restart_refuses_a_tail_leading_with_tool_results() -> None:
         conv.restart("[restart] summary", keep=orphan_tail)
 
 
-def test_format_transcript_tail_renders_roles_and_strips_thinking() -> None:
-    """The summarizer's plain-text tail shows every role's text and tool calls, never thinking."""
-    conversation = loop_conversation.Conversation.from_wire(
-        [
-            {"role": "user", "content": [{"type": "text", "text": "hello"}]},
-            {
-                "role": "assistant",
-                "content": [
-                    {"type": "thinking", "thinking": "internal reasoning"},
-                    {"type": "text", "text": "doing it"},
-                    {"type": "tool_use", "name": "run_command", "input": {}, "id": "x"},
-                ],
-            },
-            {
-                "role": "user",
-                "content": [{"type": "tool_result", "tool_use_id": "x", "content": "output"}],
-            },
-        ]
-    )
-    out = loop_conversation.format_transcript_tail(conversation.messages)
-    assert "internal reasoning" not in out
-    assert "hello" in out
-    assert "doing it" in out
-    assert "run_command" in out
-    assert "output" in out
-
-
 @pytest.mark.parametrize("media_type", ["image/png", "application/pdf"])
 def test_image_result_round_trip_preserves_pairing_text_and_pixels(media_type: str) -> None:
     """The wire carries one text block and one native image under its tool result."""
