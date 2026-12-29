@@ -27,7 +27,9 @@ JAIL_CRATE = pathlib.Path(__file__).resolve().parents[1] / "src" / "agent6" / "j
 
 
 def require_fresh_jail(binary: pathlib.Path) -> None:
-    """Refuse to test a launcher built before any of its Rust sources."""
+    """Refuse to test a launcher built in this tree before any of its Rust sources."""
+    if "site-packages" in binary.parts:
+        return  # an installed wheel's files carry the time an install unpacked them
     built = binary.stat().st_mtime_ns
     for source in [JAIL_CRATE / "Cargo.toml", *(JAIL_CRATE / "src").rglob("*.rs")]:
         if source.is_file() and source.stat().st_mtime_ns > built:

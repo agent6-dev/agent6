@@ -96,6 +96,17 @@ def test_the_binary_the_suite_runs_is_not_older_than_the_sources() -> None:
     jail_env.require_fresh_jail(binary)
 
 
+def test_an_installed_wheels_launcher_is_not_dated_against_the_checkout(
+    tmp_path: pathlib.Path,
+) -> None:
+    """An installed wheel's files are dated by their unpacking, which says nothing of the build."""
+    binary = tmp_path / "site-packages" / "agent6" / "sandbox" / "_bin" / "agent6-jail"
+    binary.parent.mkdir(parents=True)
+    binary.touch()
+    os.utime(binary, ns=(1, 1))
+    jail_env.require_fresh_jail(binary)
+
+
 def test_a_newer_nested_source_invalidates_the_launcher(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
