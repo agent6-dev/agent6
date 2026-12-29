@@ -62,9 +62,9 @@ def test_the_sdist_carries_every_file_the_wheel_force_includes() -> None:
     assert not missing, f"force-included in the wheel but absent from the sdist: {missing}"
 
 
-def test_the_sdist_carries_neither_development_page() -> None:
+def test_the_sdist_carries_no_development_file() -> None:
     """The sdist listed AGENTS.md after the wheel had stopped carrying it."""
-    assert not {"AGENTS.md", "DECISIONS.md"} & set(_sdist_entries())
+    assert not {"AGENTS.md", "DECISIONS.md", "tach.toml"} & set(_sdist_entries())
 
 
 def test_the_wheel_maps_neither_development_page() -> None:

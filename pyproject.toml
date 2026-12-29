@@ -87,7 +87,6 @@ include = [
     "/docs/web.md",
     "/hatch_build.py",
     "/src/agent6",
-    "/tach.toml",
 ]
 exclude = [
     "src/agent6/jail/target",
