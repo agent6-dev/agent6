@@ -57,7 +57,7 @@ def model_lines(
             if cost.estimated and totals.price_source and totals.price_source != route:
                 note += f" (price from {terminal.printable_name(totals.price_source.spec)})"
             if cost.cache_assumed:
-                note += " (cache rates assumed: 0.1x read, 1.25x write)"
+                note += " (at least one cache rate estimated)"
             if cost.search_unpriced:
                 note += " (search fee unpriced)"
             lower_bound = cost.partial or cost.search_unpriced

@@ -325,8 +325,8 @@ def test_a_listing_that_publishes_cache_rates_prices_them(
         cache_write_tokens=0,
     )
     assert assumed.estimate_usd()[0] == pytest.approx(0.2)  # Anthropic's 0.1x of $2
-    assert "cache rates assumed" in budget_summary.format_summary(assumed)
-    assert "cache rates assumed" not in budget_summary.format_summary(listed)
+    assert "(at least one cache rate estimated)" in budget_summary.format_summary(assumed)
+    assert "cache rate" not in budget_summary.format_summary(listed)
 
 
 def test_only_a_vendors_own_api_defaults_to_the_public_price_list() -> None:
@@ -456,8 +456,8 @@ def test_a_step_without_cache_rates_assumes_them_from_its_own_input_rate(
     price_env.write({"m": [1.0, 2.0, 0.5, 1.0, [[100_000, 5.0, 6.0]]]})
     long = _spent([(0, 100_000, 0, 0)])
     assert long.estimate_usd()[0] == pytest.approx(0.05)
-    assert "cache rates assumed" in budget_summary.format_summary(long)
-    assert "cache rates assumed" not in budget_summary.format_summary(_spent([(0, 99_999, 0, 0)]))
+    assert "(at least one cache rate estimated)" in budget_summary.format_summary(long)
+    assert "cache rate" not in budget_summary.format_summary(_spent([(0, 99_999, 0, 0)]))
 
 
 # The write rates equal the input rates, so the assumed 1.25x gives another cost.
@@ -497,7 +497,7 @@ def test_a_listed_cache_rate_counts_without_the_other(
     _publish(rates)
     tracker = _spent([call])
     assert tracker.estimate_usd() == (pytest.approx(usd), False)
-    assert "cache rates assumed" not in budget_summary.format_summary(tracker)
+    assert "cache rate" not in budget_summary.format_summary(tracker)
 
 
 @pytest.mark.parametrize(
@@ -514,7 +514,7 @@ def test_an_absent_cache_rate_is_assumed_beside_a_listed_one(
     _publish(rates)
     tracker = _spent([(0, 10_000, 10_000, 0)])
     assert tracker.estimate_usd()[0] == pytest.approx(usd)
-    assert "cache rates assumed" in budget_summary.format_summary(tracker)
+    assert "(at least one cache rate estimated)" in budget_summary.format_summary(tracker)
 
 
 def test_the_usd_cap_counts_the_step(
