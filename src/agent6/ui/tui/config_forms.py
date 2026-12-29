@@ -412,11 +412,13 @@ class EntryModal(FormModal[None]):
         forms.FORM_CSS
         + """
     EntryModal { align: center middle; }
+    /* Taller than the terminal, the box scrolls inside its border. */
     #entry-box {
-        width: 80; height: auto;
+        width: 80; max-width: 100%; height: auto; max-height: 100%;
         border: round $accent; padding: 1 2; background: $surface;
     }
     #entry-title { text-style: bold; }
+    .entry-hint { padding: 0 1; }
     #entry-actions { padding: 1 0 0 0; height: auto; }
     """
     )
@@ -469,9 +471,11 @@ class EntryModal(FormModal[None]):
                     chooser.tooltip = description
                     yield chooser
                 else:
-                    yield textual_widgets.Input(
-                        placeholder=description, id=f"entry-{field}", classes="edit-input"
+                    # Over the field, not in it: a placeholder has one line.
+                    yield textual_widgets.Static(
+                        text.Text(description, style="dim"), classes="entry-hint"
                     )
+                    yield textual_widgets.Input(id=f"entry-{field}", classes="edit-input")
             yield textual_widgets.Static("save to", classes="edit-label")
             yield forms.ChoiceField(
                 ("global config", "repo config"), "global config", id="entry-target"

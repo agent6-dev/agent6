@@ -14,14 +14,16 @@ import pathlib
 import re
 import subprocess
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 from textual import app as textual_app
-from textual import widgets
+from textual import containers, geometry, widgets
+from textual import screen as textual_screen
 
 from agent6 import paths
 from agent6.app.session import setup as session_setup
-from agent6.config import io, layer, provider_config
+from agent6.config import io, layer, provider_config, write_entries
 from agent6.models import cache
 from agent6.models import choices as models_choices
 from agent6.ui.tui import config_forms, config_model, config_page, forms, menubar, modals
@@ -68,6 +70,12 @@ def repo(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Pat
 
 def _row_total(screen: config_page.ConfigScreen) -> int:
     return sum(t.row_count for t in screen.query(widgets.DataTable))
+
+
+def _drawn(screen: textual_screen.Screen[Any], region: geometry.Region) -> list[str]:
+    """Return a region's rows as the terminal shows them."""
+    left, top, right, bottom = region.corners
+    return [row.crop(left, right).text for row in screen._compositor.render_strips()[top:bottom]]
 
 
 def test_config_page_view_search_filter_help(repo: pathlib.Path) -> None:
@@ -1283,6 +1291,54 @@ def test_entry_form_and_remove_selected_entry(
             }
             assert action in footer_actions
             assert "remove_entry" in footer_actions
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("path", "size"),
+    [("providers", (80, 24)), ("providers", (120, 40)), ("mcp.servers", (80, 24))],
+    ids=["provider-80", "provider-120", "mcp-80"],
+)
+def test_an_entry_form_closes_its_border_and_shows_each_hint_whole(
+    repo: pathlib.Path, path: str, size: tuple[int, int]
+) -> None:
+    """The right border was off an 80-column screen, and a hint ended at the field's one line.
+
+    The hint of `base_url` read "such as" without its example.
+    """
+    table = next(t for t in write_entries.ENTRY_TABLES if t.path == path)
+    typed = [f for f in table.fields if f not in write_entries.entry_choices(table)]
+    assert typed
+
+    async def scenario() -> None:
+        app = _Host(repo)
+        async with app.run_test(size=size) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, config_page.ConfigScreen)
+            screen._add_entry(path)
+            await pilot.pause()
+            modal = app.screen
+            assert isinstance(modal, config_forms.EntryModal)
+            box = modal.query_one("#entry-box", containers.VerticalScroll)
+            rows: dict[int, str] = {}
+            while True:
+                frame = _drawn(modal, box.region)
+                edges = [row[0] + row[-1] for row in frame]
+                assert edges == ["╭╮", *["││"] * (len(frame) - 2), "╰╯"], "\n".join(frame)
+                text = _drawn(modal, box.scrollable_content_region)
+                rows |= {int(box.scroll_y) + y: row for y, row in enumerate(text)}
+                if box.scroll_y >= box.max_scroll_y:
+                    break
+                box.scroll_page_down(animate=False)
+                await pilot.pause()
+            shown = " ".join(" ".join(rows[y] for y in sorted(rows)).split())
+            for field in typed:
+                hint = config_view.plain_description(
+                    write_entries.entry_field_description(table, field)
+                )
+                assert " ".join(hint.split()) in shown, field
 
     asyncio.run(scenario())
 
