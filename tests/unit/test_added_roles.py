@@ -498,7 +498,7 @@ def test_the_role_argument_says_a_new_name_adds_a_role(
     assert (
         "role Assignment to change: default, helper, planner, reviewer, worker, a role you added,"
         " or all. A new name adds a role (an ASCII letter, then ASCII letters, digits, '-', '_')."
-        " All writes the five built-in roles at the target layer. Default: show the current"
+        " `all` sets the five built-in roles. Default: show the current"
         " assignments. PROVIDER/MODEL Name the provider"
     ) in shown
 
