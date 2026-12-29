@@ -19,7 +19,7 @@ async function confirmMerge(r) {
   return typed.some(Boolean) ? typed : [];
 }
 async function postMerge(r, titles) {
-  try { const d = await postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge', titles.length ? { titles } : {}); toast(d.message || 'merged'); route(); return true; }
+  try { const d = await postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge', titles.length ? { titles } : {}); toast(d.message || 'merged', 'hold'); route(); return true; }
   catch (err) {
     const branch = err.data?.resume_merge;
     if (branch) await resolveConflict(r, err.message, branch); else toast(err.message, true);

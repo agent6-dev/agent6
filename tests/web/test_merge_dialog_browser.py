@@ -73,7 +73,10 @@ def test_a_typed_title_reaches_its_own_commit(
     assert typed.startswith("nq in the") and "\n" not in typed
     captures.save(page, "merge-dialog-typed")
     dialog.get_by_role("button", name="Merge", exact=True).click()
-    expect(page.locator(".toast").first).to_contain_text("merged")
+    result = page.locator(".toast").first
+    expect(result).to_contain_text("merged")
+    captures.save(page, "merge-result")
+    expect(result.get_by_role("button", name="Dismiss")).to_be_visible()
     assert sent == [{"titles": ["", typed, ""]}]
     assert titles_env._messages(tmp_path) == [
         "Add the parser\n\nAdd the parser is in place",
