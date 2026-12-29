@@ -262,6 +262,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         self._config_error = ""  # why the config did not load at the last refresh
         # The groups listed, by parent id, and the ones the operator expanded.
         self._groups: dict[str, viewmodel_listing.ListingRow] = {}
+        self._filled: tuple[int, list[str], list[_Row]] | None = None
         self._expanded: set[str] = set()
 
     @override
@@ -427,11 +428,15 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
         for row in listing:
             emit(row, 0)
-        _fill_table(table, labels, pending)
+        # An unchanged list keeps its table: a refill scrolls the view back to the cursor.
+        fill = (table.scrollable_content_region.width, labels, pending)
+        refilled, self._filled = fill != self._filled, fill
+        if refilled:
+            _fill_table(table, labels, pending)
         self._runs = survivors
         self._summaries = rows
         self._announce(rows)
-        if selected:
+        if selected and refilled:
             row = next((i for i, rd in enumerate(survivors) if rd.name == selected), None)
             if row is not None:
                 table.move_cursor(row=row)

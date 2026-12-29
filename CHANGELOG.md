@@ -314,6 +314,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - The address `agent6 web` prints signs in from a tab that is already open, and the secret leaves the address bar before the server answers.
 - While a session is live in the checkout, the web Git page disables its write buttons and says why.
 - The session lists of the TUI and the web UI read the journal of a finished session once, not at every refresh.
+- The TUI's session list keeps its scroll position when a refresh changes nothing.
 
 ### Security
 
