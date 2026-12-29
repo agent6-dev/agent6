@@ -478,8 +478,8 @@ def cmd_mcp_remove(
 
     The inverse of `add`, and the only way to drop a server: the entry is a table, so
     `config unset` cannot name it, and unsetting its `command` or `url` is refused because
-    an entry needs exactly one of them. The sign-out goes first, so no token outlives its
-    server.
+    an entry needs exactly one of them. The sign-out goes before the entry, so no token
+    outlives its server, and after every refusal, which leaves the saved keys as they were.
 
     Args:
         name: The server name.
@@ -501,14 +501,18 @@ def cmd_mcp_remove(
         )
         common.error(f"no {name!r} in the {target} config ({elsewhere}).")
         return 2
+
+    def sign_out() -> None:
+        if said := connect_mcp.sign_out(name, remove_server=True):
+            print(said)
+
     try:
-        signed_out = connect_mcp.sign_out(name, remove_server=True)
+        res = write.unset_config_table(
+            pathlib.Path.cwd(), f"mcp.servers.{name}", to_repo=to_repo, before_write=sign_out
+        )
     except mcp_sign_in_flow.RefusedError as exc:
         common.error(f"{exc}; {name} stays in the {target} config.")
         return 1
-    if signed_out:
-        print(signed_out)
-    res = write.unset_config_table(pathlib.Path.cwd(), f"mcp.servers.{name}", to_repo=to_repo)
     if res.error is not None:
         common.error(f"removing {name} would leave an invalid config:\n{res.error}")
         return 2

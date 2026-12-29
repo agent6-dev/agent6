@@ -467,6 +467,7 @@ def unset_config_table(
     *,
     to_repo: bool = False,
     target: pathlib.Path | None = None,
+    before_write: Callable[[], None] | None = None,
 ) -> UnsetResult:
     """Remove a whole `[table]` with its subtables.
 
@@ -478,6 +479,8 @@ def unset_config_table(
         table: The table name.
         to_repo: The repo layer instead of the global one.
         target: An exact file to repair, including a machine overlay; None uses the layer.
+        before_write: Called once the removal is sure to be accepted, before the file changes;
+            what it raises leaves the file as it was.
 
     Returns:
         Whether the table was present, and the error if removing it would break the config.
@@ -499,7 +502,9 @@ def unset_config_table(
             return UnsetResult(removed=False)
         return UnsetResult(
             removed=True,
-            error=write_validation.write_validated(repo_root, target, text, to_repo=to_repo),
+            error=write_validation.write_validated(
+                repo_root, target, text, to_repo=to_repo, before_write=before_write
+            ),
         )
 
 

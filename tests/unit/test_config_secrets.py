@@ -266,6 +266,45 @@ def test_mcp_remove_keeps_the_server_when_its_keys_cannot_be_deleted(
     assert "notes" in paths.global_config_path().read_text() and "private-key" in path.read_text()
 
 
+@pytest.mark.parametrize(
+    ("config", "repo_config", "refusal"),
+    [
+        (
+            '[mcp]\nservers.notes = { command = ["true"] }\n',
+            "",
+            "notes is not written as a [mcp.servers.notes] table",
+        ),
+        (
+            '[mcp.servers.notes]\ncommand = ["true"]\n',
+            "[mcp.servers.notes]\nenabled = false\n",
+            "removing notes would leave an invalid config",
+        ),
+    ],
+    ids=["inline-table", "repo-entry-needs-it"],
+)
+def test_a_refused_mcp_remove_leaves_the_servers_saved_keys(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    config: str,
+    repo_config: str,
+    refusal: str,
+) -> None:
+    """The keys went before the refusal, and no line said so."""
+    monkeypatch.chdir(tmp_path)
+    path = secret_store.save_secret("anthropic", "private-provider-key")
+    path.write_text(path.read_text() + '[mcp.servers.notes.env]\nKEY = "private-key"\n')
+    paths.global_config_path().write_text(config)
+    if repo_config:
+        repo = paths.repo_config_path(tmp_path)
+        repo.parent.mkdir(parents=True, exist_ok=True)
+        repo.write_text(repo_config)
+    before = path.read_text(), paths.global_config_path().read_text()
+    assert _run(["mcp", "remove", "notes"]) == 2
+    assert refusal in capsys.readouterr().err
+    assert (path.read_text(), paths.global_config_path().read_text()) == before
+
+
 def test_a_malformed_environment_is_neither_printed_nor_overwritten(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
