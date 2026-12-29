@@ -1386,13 +1386,10 @@ def _pause_again(
     """
 
     def filed() -> None:
-        deadline = time.monotonic() + 5
-        while not ipc_steer.steer_request_pending(session):
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
+        assert ipc_steer.steer_request_pending(session)
 
     return (
-        (b"", filed),
+        (f"{_STEER_WAITS}\r\n".encode(), filed),
         (b"", b"\x03"),
         (b"pausing the command wait", b""),
         (b"[agent6] paused: ", lambda: time.sleep(0.6)),
