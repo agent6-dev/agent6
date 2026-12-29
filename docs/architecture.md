@@ -24,7 +24,7 @@ graph TD
 
 ## Packages
 
-- **[`agent6`](https://github.com/agent6-dev/agent6/tree/master/src/agent6)**: agent6 is a coding agent that jails model commands and uses editable state machines.
+- **[`agent6`](https://github.com/agent6-dev/agent6/tree/master/src/agent6)**: agent6 is a coding agent you can walk away from.
     - Main modules: `kinds`, `paths`, `errors`, `budget`, `directive`, `evidence`, `pack`.
 - **[`ui`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/ui)**: Present agent6: the four front-ends and the helpers beside them.
     - Main modules: `spawn`, `steer`, `directive_actions`, `directive_completion`, `keymap`, `notify`, `btw`, `mcp_server`.
