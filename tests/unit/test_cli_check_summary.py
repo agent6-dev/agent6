@@ -180,7 +180,7 @@ def test_check_names_a_missing_default_model_where_a_run_refuses(
 def test_check_summary_carries_info_through(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # `check verify` on a default config: verify_command is unset, an advisory INFO at exit 0.
+    # `check verify` on a default config: harness.verify.command is auto, an INFO row at exit 0.
     from agent6.ui.cli import entry as cli_entry
 
     monkeypatch.chdir(tmp_path)
@@ -219,7 +219,7 @@ def test_check_verify_uses_the_command_path_not_the_current_path(
 def test_check_verify_says_what_this_repo_infers(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """With verify_command unset, `check verify` names the command a run here would infer.
+    """With harness.verify.command at auto, `check verify` names the command a run here infers.
 
     It says when there is nothing to infer from.
     """
@@ -227,11 +227,26 @@ def test_check_verify_says_what_this_repo_infers(
 
     monkeypatch.chdir(tmp_path)
     assert cli_entry.main(["check", "verify"]) == 0
-    assert "unset; nothing here to infer from" in capsys.readouterr().out
+    assert "auto; nothing here to infer from" in capsys.readouterr().out
     (tmp_path / "verify.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     (tmp_path / "verify.sh").chmod(0o755)
     assert cli_entry.main(["check", "verify"]) == 0
-    assert "unset; a run here infers ./verify.sh from verify.sh" in capsys.readouterr().out
+    assert "auto; a run here infers ./verify.sh from verify.sh" in capsys.readouterr().out
+
+
+def test_check_verify_prints_the_argv_as_config_get_does(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The argv printed as a Python list, a second form of the value `config get` prints."""
+    monkeypatch.chdir(tmp_path)
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    value = r"""["sh", "-c", "echo \"it's ok\""]"""
+    config.write_text(f"[harness.verify]\ncommand = {value}\n", encoding="utf-8")
+    assert cli_entry.main(["config", "get", "harness.verify.command"]) == 0
+    assert capsys.readouterr().out == f"harness.verify.command = {value}  [global]\n"
+    assert cli_entry.main(["check", "verify"]) == 0
+    assert f"\n  argv = {value}\n" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("jail_bin")
@@ -261,7 +276,7 @@ def test_check_verify_reads_the_agents_md_fence_as_shell(
     )
     monkeypatch.chdir(tmp_path)
     assert cli_entry.main(["check", "verify"]) == 0
-    assert f"unset; a run here infers {command} from AGENTS.md\n" in capsys.readouterr().out
+    assert f"auto; a run here infers {command} from AGENTS.md\n" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("jail_bin")
@@ -280,7 +295,7 @@ def test_run_header_prints_the_inferred_gate_as_check_verify_does(
     command = "sh -c 'pytest -q && mypy --strict pkg'"
     monkeypatch.chdir(tmp_path)
     assert cli_entry.main(["check", "verify"]) == 0
-    assert f"unset; a run here infers {command} from AGENTS.md\n" in capsys.readouterr().out
+    assert f"auto; a run here infers {command} from AGENTS.md\n" in capsys.readouterr().out
 
     cfg = preflight.infer_verify_if_unset(
         config_model.Config(),
@@ -317,12 +332,12 @@ def test_check_verify_and_the_run_header_say_why_a_manifest_was_passed_over(
     assert cli_entry.main(["check", "verify"]) == 0
     out = capsys.readouterr().out
     assert "infers" not in out and "nothing here to infer from" not in out
-    assert "unset; nothing here a run can use (a run asks the helper model" in out
+    assert "auto; nothing here a run can use (a run asks the helper model" in out
     assert f"else goes gateless); {why}\n" in out
 
     (tmp_path / "Makefile").write_text("test:\n\t./run\n", encoding="utf-8")
     assert cli_entry.main(["check", "verify"]) == 0
-    assert f"unset; a run here infers make test from Makefile:test; {why}\n" in (
+    assert f"auto; a run here infers make test from Makefile:test; {why}\n" in (
         capsys.readouterr().out
     )
 
@@ -361,7 +376,7 @@ def test_check_verify_and_the_run_header_name_the_manifests_the_gate_leaves_out(
     left_out = "passed over: go.mod names `go test ./...`, which this gate does not run"
     monkeypatch.chdir(tmp_path)
     assert cli_entry.main(["check", "verify"]) == 0
-    assert f"unset; a run here infers npm test --silent from package.json; {left_out}\n" in (
+    assert f"auto; a run here infers npm test --silent from package.json; {left_out}\n" in (
         capsys.readouterr().out
     )
 

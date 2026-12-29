@@ -118,7 +118,7 @@ def test_check_verify_names_the_file_the_command_came_from(
     (check,) = check_cmds._doctor_check_verify(config_model.Config())
 
     assert check.detail.startswith(
-        "unset; a run here infers make api-check from packages/api/AGENTS.md"
+        "auto; a run here infers make api-check from packages/api/AGENTS.md"
     )
 
 

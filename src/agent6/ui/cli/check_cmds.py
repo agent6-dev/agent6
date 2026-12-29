@@ -17,6 +17,7 @@ from agent6.sandbox import detect, jail_launcher, tool_paths
 from agent6.tools import host_gate, mcp_catalog, mcp_client, verify_infer
 from agent6.ui.cli import check_render, check_sandbox, common, connect_mcp
 from agent6.vcs.git import policy as git_policy
+from agent6.viewmodel import config_view
 
 
 def _cmd_check(config_paths: tuple[pathlib.Path, ...], *, section: str) -> int:
@@ -260,9 +261,9 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         passed = verify_infer.passed_over_text(inferred)
         nothing = "nothing here a run can use" if passed else "nothing here to infer from"
         detail = (
-            f"unset; a run here infers {shlex.join(inferred.argv)} from {inferred.source}"
+            f"auto; a run here infers {shlex.join(inferred.argv)} from {inferred.source}"
             if inferred.argv
-            else f"unset; {nothing} (a run asks the helper model over the"
+            else f"auto; {nothing} (a run asks the helper model over the"
             " manifests, else goes gateless)"
         )
         if passed:
@@ -280,7 +281,7 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     else:
         detail = f"resolves to {found}" if ok else f"not found on the command PATH: {head!r}"
     print(f"  {head}: {detail}")
-    print(f"  argv = {argv}")
+    print(f"  argv = {config_view.format_leaf('harness.verify.command', argv)}")
     print(f"  timeout = {cfg.harness.verify.timeout_s}s")
     return [kinds.DoctorCheck(name="verify.head", status="PASS" if ok else "FAIL", detail=detail)]
 
